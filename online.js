@@ -56,13 +56,13 @@ function syncCloud(){
   queue.catch(()=>{})
 }
 async function checkCloud(){
-  if(!cloud||pending||cloud.failed||document.hidden)return
+  if(byId("refreshPage").disabled||!cloud||pending||cloud.failed||document.hidden)return
   const current=cloud.rev
   try{
     const [row]=await database('&select=revision')
-    if(current!==cloud.rev||pending||cloud.failed)return
+    if(byId("refreshPage").disabled||current!==cloud.rev||pending||cloud.failed)return
     if(row?.revision!==current){
-      statusText('Updated on another device. Sign in again to load it.')
+      statusText('Updated on another device. Tap PA to refresh.')
       byId('modules').inert=byId('budget').inert=byId('church').inert=true
       for(const d of document.querySelectorAll('dialog[open]'))d.close()
     }else statusText('Synced · '+session.user.email)

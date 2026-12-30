@@ -1,5 +1,5 @@
-const CACHE = "ea-budget-expenses-v15";
-const ASSETS = ["./", "./online.js", "./profiles.js?v=14", "./church.js?v=15", "./rotation.js?v=15", "./personal.css?v=14", "./index.html", "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+const CACHE = "ea-budget-expenses-v16";
+const ASSETS = ["./", "./online.js?v=16", "./profiles.js?v=16", "./church.js?v=15", "./rotation.js?v=15", "./personal.css?v=14", "./index.html", "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));

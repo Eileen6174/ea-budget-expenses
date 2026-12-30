@@ -89,7 +89,55 @@ async function localValues(name,password,create){
     }
     return values
 }
+async function refreshValues(values){
+  const button=byId('refreshPage')
+  const panels=['modules','budget','church'].map(byId)
+  const previous=panels.map(panel=>panel.inert)
+  button.disabled=true
+  button.textContent='…'
+  panels.forEach(panel=>panel.inert=true)
+  try{
+    await queue
+    if(cloud?.failed)throw Error('Retry saving before refreshing.')
+    let fresh
+    if(cloud){
+      const [row]=await database('&select=revision,payload,salt')
+      if(!row&&cloud.rev)throw Error('Online records unavailable.')
+      if(row){
+        const [iv,data]=row.payload.split('.').map(unpack)
+        fresh=await openRecord({iv,data})
+        cloud.rev=row.revision
+        cloud.failed=false
+      }
+      statusText('Synced · '+session.user.email)
+    }else{
+      const tx=db.transaction(stores)
+      const [profile,...records]=await Promise.all(stores.map(s=>request(tx.objectStore(s).get(user))))
+      fresh=Object.fromEntries(await Promise.all(records.map(async (v,i)=>[stores[i+1],await openRecord(v)])))
+      revision=profile.revision
+    }
+    if(fresh){
+      // Keep the budget reference held by its existing form handlers.
+      Object.assign(values.budget,fresh.budget)
+      for(const name of ['members','sessions','schedules'])values[name]=fresh[name]
+    }
+    refreshDashboard()
+    if(!byId('church').hidden)startChurch(values)
+    panels.forEach(panel=>panel.inert=false)
+    const notice=byId('toast')
+    notice.textContent='Refreshed'
+    notice.classList.add('show')
+    setTimeout(()=>notice.classList.remove('show'),1500)
+  }catch(error){
+    panels.forEach((panel,i)=>panel.inert=previous[i])
+    alert('Could not refresh. '+error.message)
+  }finally{
+    button.disabled=false
+    button.textContent='PA'
+  }
+}
 function launch(values){
+    byId('refreshPage').onclick=()=>refreshValues(values)
     startBudget(values.budget)
     const modules={budget:'Budget & Expenses',church:'Church Financial Schedule'}
     const nav=byId('modules')
