@@ -1,7 +1,7 @@
 [hidden],#printout{display:none!important}
-#login{width:min(420px,92%);margin:9vh auto;gap:16px;padding:30px;display:grid}
-#login p{margin:0;color:#556960;line-height:1.6}
-#login input{margin-top:6px}
+:is(#login,#online){width:min(420px,92%);margin:9vh auto;gap:16px;padding:30px;display:grid}
+:is(#login,#online) p{margin:0;color:#556960;line-height:1.6}
+:is(#login,#online) input{margin-top:6px}
 output,.warn{color:#a53b16;font-weight:600}
 #modules,#church nav,.line,.range,.dates{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #modules{justify-content:center;background:white;padding:10px;border-bottom:1px solid var(--line)}
@@ -57,3 +57,8 @@ output,.warn{color:#a53b16;font-weight:600}
  body:has(#printout)>*:not(#printout){display:none!important}
  #printout{display:block!important;width:100%;height:auto;max-height:282mm;object-fit:contain;object-position:top}
 }
+
+#online summary{cursor:pointer;color:#287357;font-weight:600}
+#online details label{display:block;margin-top:10px}
+#online input[type=checkbox]{width:auto;height:auto}
+#syncInfo{text-align:center;padding:8px;font-size:13px;overflow-wrap:anywhere}

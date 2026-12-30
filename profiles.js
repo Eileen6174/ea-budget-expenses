@@ -33,12 +33,13 @@ async function commit(values,salt){
   })
 }
 function persist(values){
+  if(cloud)return syncCloud()
   const snapshot=structuredClone(values)
   pending++
   queue=queue.then(()=>commit(snapshot)).then(()=>{pending--})
   queue.catch(err=>alert('Changes have not been saved. '+err.message))
 }
-window.onbeforeunload=e=>{if(pending){e.preventDefault();e.returnValue=true}}
+window.onbeforeunload=e=>{if(pending||cloud?.failed){e.preventDefault();e.returnValue=true}}
 const login=byId('login')
 login.onsubmit=async e=>{
   e.preventDefault()
@@ -48,19 +49,27 @@ login.onsubmit=async e=>{
   output.value='Opening profile…'
   try{
     if(!crypto.subtle)throw Error('Open Personal Apps over HTTPS or localhost.')
-    user=login.elements.profile.value.trim().toLowerCase()
+    launch(await localValues(login.elements.profile.value.trim().toLowerCase(),login.elements.password.value,e.submitter?.value==='new'))
+  }catch(err){output.value=err.message}
+  finally{login.inert=false}
+}
+async function profileKey(password,salt){
+    const material=await crypto.subtle.importKey('raw',encode(password),'PBKDF2',false,['deriveKey'])
+    return await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
+async function localValues(name,password,create){
+    user=name
     if(!user)throw Error('Enter a profile name.')
     const connection=indexedDB.open('personal-apps',1)
     connection.onupgradeneeded=()=>stores.forEach(s=>connection.result.createObjectStore(s))
     db=await request(connection)
     const tx=db.transaction(stores)
     const [profile,...records]=await Promise.all(stores.map(s=>request(tx.objectStore(s).get(user))))
-    const create=e.submitter?.value==='new'
+
     if(create&&profile)throw Error('Profile already exists.')
     if(!create&&!profile)throw Error('No such local profile. Create one first.')
     const salt=profile?.salt||bytes(16)
-    const material=await crypto.subtle.importKey('raw',encode(login.elements.password.value),'PBKDF2',false,['deriveKey'])
-    key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+    key=await profileKey(password,salt)
     let values
     if(create){
       const budget={incomes:[],expenses:[]}
@@ -78,6 +87,9 @@ login.onsubmit=async e=>{
       try{values=Object.fromEntries(await Promise.all(records.map(async (v,i)=>[stores[i+1],await openRecord(v)])))}
       catch{throw Error('Incorrect password or damaged profile.')}
     }
+    return values
+}
+function launch(values){
     startBudget(values.budget)
     const modules={budget:'Budget & Expenses',church:'Church Financial Schedule'}
     const nav=byId('modules')
@@ -94,8 +106,6 @@ login.onsubmit=async e=>{
     login.reset()
     login.hidden=true
     nav.hidden=byId('logout').hidden=false
-    byId('logout').onclick=async()=>{await queue;location.reload()}
+    byId('logout').onclick=async()=>{await queue.catch(()=>{});location.reload()}
     nav.firstChild.click()
-  }catch(err){output.value=err.message}
-  finally{login.inert=false}
 }
