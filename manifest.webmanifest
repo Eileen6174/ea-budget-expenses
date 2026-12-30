@@ -1,7 +1,7 @@
 {
-  "name": "EA Budget-Expenses",
-  "short_name": "EA Budget",
-  "description": "EA Budget-Expenses, a simple Ringgit budget and payment tracker.",
+  "name": "Personal Apps",
+  "short_name": "Personal Apps",
+  "description": "Manage your budget, expenses and church duty schedules.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
