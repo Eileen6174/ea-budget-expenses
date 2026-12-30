@@ -36,7 +36,7 @@ function generate(month,{members,sessions,schedules},previous){
   for(const [w,group] of weekends){
     allocateWeekend(w,group,columns,members,log,month)
   }
-  return structuredClone({columns,slots,final:false})
+  return structuredClone({columns,slots})
 }
 
 // Match all Masses together. A reverse edge can move an earlier tentative

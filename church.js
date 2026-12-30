@@ -78,7 +78,7 @@ function sheetTable(plan){
         missing+=short
         content=x.people.map((p,j)=>btn('assign',p.name,index+','+j,p.locked?'name locked':'name')).join('')
         if(short)content+='<div class="warn">'+html(lines.at(-1))+'</div>'
-        if(!plan.final&&room&&(!x.people.length||x.people.every(p=>p.locked)))content+=btn('assign','Add',index,'add')
+        if(room&&(!x.people.length||x.people.every(p=>p.locked)))content+=btn('assign','Add',index,'add')
       }
       markup+='<'+tag+' colspan="'+span+'">'+content+'</'+tag+'>'
     }
@@ -154,11 +154,10 @@ function startChurch(state){
   function schedule(){
     let out='<div class="line"><input aria-label="Schedule month" type="month" id="period" value="'+month+'">'
     const {excluded}=availabilityReview()
-    if(excluded.length&&!plan?.final)out+=btn('review','Review availability ('+excluded.length+')','','warnReview')
-    if(!plan)return out+btn('generate','Generate Schedule','','blue')+'</div><p>Register members and check Mass settings before generating. Drafts save automatically.</p>'
-    out+='<strong>'+(plan.final?'Finalised':'Draft · autosaved')+'</strong>'+
-      (plan.final?btn('reopen','Reopen to edit'):btn('generate','Regenerate Schedule')+btn('edit','Edit Schedule')+btn('draft','Save as Draft')+btn('final','Finalise Schedule','','blue'))+
-      btn('print','Print')+btn('pdf','Export PDF')+btn('png','WhatsApp image')+'</div>'
+    if(excluded.length)out+=btn('review','Review availability ('+excluded.length+')','','warnReview')
+    if(!plan)return out+btn('generate','Generate Schedule','','blue')+'</div><p>Register members and check Mass settings before generating. Schedules save automatically.</p>'
+    out+=btn('generate','Regenerate Schedule')+btn('edit','Edit Schedule')+
+      btn('print','Print')+btn('pdf','Export PDF')+shareButton()+'</div>'
     const {markup,missing}=sheetTable(plan)
     if(missing)out+='<p class="warn">'+missing+' unfilled duties. Check member availability and regenerate, or assign manually.</p>'
     out+='<section id="sheet"><h3>'+title+'<br>'+monthName(month)+'</h3>'+markup+'</section>'
@@ -171,9 +170,9 @@ function startChurch(state){
     for(const m of members)names.set(m.id,m.name)
     const years=[...new Set(Object.keys(schedules).map(k=>k.slice(0,4)))].sort().reverse()
     return '<div class="line"><select id="yearFilter">'+option('','All years')+years.map(y=>option(y,y,y===yearFilter)).join('')+'</select><input id="filter" aria-label="History month" type="month" value="'+filter+'">'+btn('clear','All months')+'<select id="person">'+option('','All members')+[...names].map(([id,n])=>option(id,n,id===person)).join('')+'</select></div>'+
-      table(['Month','Status','Duties','Schedule'],Object.keys(schedules).sort().reverse().filter(k=>k.startsWith(yearFilter)&&(!filter||k===filter)&&(!person||count(schedules[k],person))).map(k=>{
+      table(['Month','Duties','Schedule'],Object.keys(schedules).sort().reverse().filter(k=>k.startsWith(yearFilter)&&(!filter||k===filter)&&(!person||count(schedules[k],person))).map(k=>{
         const v=schedules[k]
-        return [monthName(k),v.final?'Finalised':'Draft',person?v.slots.filter(x=>x.people.some(p=>p.id===person)).map(x=>scheduleDate(x.date)+' '+html(label(v.columns.find(s=>s.id===x.sid)))).join('<br>'):v.slots.reduce((a,x)=>a+x.people.length,0),btn('view','View',k)+btn('print','Print',k)+btn('pdf','PDF',k)+btn('png','Image',k)+(v.versions?.length?btn('versions','Previous versions',k):'')]
+        return [monthName(k),person?v.slots.filter(x=>x.people.some(p=>p.id===person)).map(x=>scheduleDate(x.date)+' '+html(label(v.columns.find(s=>s.id===x.sid)))).join('<br>'):v.slots.reduce((a,x)=>a+x.people.length,0),btn('view','View / Edit',k)+btn('print','Print',k)+btn('pdf','PDF',k)+shareButton(k)+(v.versions?.length?btn('versions','Previous versions',k):'')]
       }))
   }
   function render(){
@@ -197,7 +196,7 @@ function startChurch(state){
       })
     })
     modal(scheduleDate(x.date)+' · '+label(s),(p?'<strong>'+html(p.name)+'</strong>'+btn('lock',p.locked?'Unlock assignment':'Lock assignment',value):'')+
-      (p?.locked?'Unlock before editing.':
+      (
       '<label>Member · monthly duties<select id="replacement">'+options.map(m=>option(m.id,m.name+' · '+count(plan,m.id)+(ok(m,x)?'':' · Unavailable'))).join('')+'</select></label><div class="line">'+
       (p?btn('change','Change member',value)+btn('remove','Remove',value):'')+(canAdd?btn('add','Add another member',value):'')+'</div>'+
       (swaps.length?'<select id="swap">'+swaps.join('')+'</select>'+btn('swap','Swap duties',value):'')))
@@ -254,7 +253,7 @@ function startChurch(state){
       return save('members')
     }
     if(a==='generate'){
-      if(plan&&!confirm('Replace unlocked duties in this draft?'))return
+      if(plan&&!confirm('Regenerate '+monthName(month)+'? This replaces all unlocked assignments. Locked assignments will remain.'))return
       try{
         const next=generate(month,state,plan)
         if(!next.slots.length)return alert('No active Masses for this month.')
@@ -263,31 +262,14 @@ function startChurch(state){
         return save('schedules')
       }catch(err){return alert(err.message)}
     }
-    if(a==='assign'){
-      if(plan.final){
-        if(!confirm('Reopen this finalised month as a draft to edit this assignment?'))return
-        plan.versions=archive(plan)
-        plan.final=false
-        save('schedules')
-      }
-      return assign(v)
-    }
+    if(a==='assign')return assign(v)
     if(['lock','remove','swap','change','add'].includes(a))return modify(a,v)
     if(a==='edit')return modal('Select a Mass',plan.slots.map((x,i)=>btn('assign',scheduleDate(x.date)+' · '+label(plan.columns.find(c=>c.id===x.sid)),x.people.length?i+',0':i)).join(''))
-    if(['final','draft','reopen'].includes(a)){
-      if(a==='reopen'&&!confirm('Reopen this finalised month as a draft?'))return
-      if(a==='final'&&root.querySelector('.warn')&&!confirm('Finalise with unfilled duties?'))return
-      if(a==='reopen')plan.versions=archive(plan)
-      plan.final=a==='final'
-      save('schedules')
-      if(a==='draft')queue.then(()=>alert('Draft saved.'))
-      return
-    }
     if(a==='versions')return modal(monthName(v),schedules[v].versions.map((old,i)=>
-      '<strong>Version '+(i+1)+(old.final?' · Finalised':' · Draft')+'</strong><div>'+['print','pdf','png'].map(t=>btn(t,t.toUpperCase(),v+','+i)).join('')+'</div>'+
+      '<strong>Version '+(i+1)+'</strong><div>'+['print','pdf'].map(t=>btn(t,t.toUpperCase(),v+','+i)).join('')+shareButton(v+','+i)+'</div>'+
       table(['Date','Mass','Members'],old.slots.map(x=>[scheduleDate(x.date),html(label(old.columns.find(s=>s.id===x.sid))),x.people.map(p=>html(p.name)).join(', ')]))
     ).reverse().join(''))
-    if(['pdf','png','print'].includes(a)){
+    if(['pdf','share','print'].includes(a)){
       const [k,i]=(v||month).split(',')
       if(dialog.open)dialog.close()
       return exportSheet(k,i===undefined?schedules[k]:schedules[k].versions[i],a)
@@ -381,15 +363,54 @@ function exportSheet(k,v,format){
     img.src=canvas.toDataURL()
     return
   }
+  if(format==='share')return shareSchedule(canvas,k)
+  const jpeg=Uint8Array.from(atob(canvas.toDataURL('image/jpeg',.96).split(',')[1]),ch=>ch.charCodeAt(0))
+  downloadFile(pdf(jpeg,W,H),'Jadual-'+k+'.pdf')
+}
+function downloadFile(blob,name){
   const link=document.createElement('a')
-  link.download='Jadual-'+k+'.'+format
-  if(format==='png')link.href=canvas.toDataURL()
-  else{
-    const jpeg=Uint8Array.from(atob(canvas.toDataURL('image/jpeg',.96).split(',')[1]),ch=>ch.charCodeAt(0))
-    link.href=URL.createObjectURL(pdf(jpeg,W,H))
-    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
-  }
+  link.download=name
+  link.href=URL.createObjectURL(blob)
   link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+function shareButton(value=''){
+  return '<button type="button" class="shareSchedule" data-act="share" data-v="'+html(value)+'">'+
+    '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" style="vertical-align:middle;margin-right:6px">'+
+    '<path fill="#118653" d="M12 1a11 11 0 1 1-5.3 20.6L1 23l1.5-5.6A11 11 0 0 1 12 1Z"/>'+
+    '<path fill="white" d="M8 6c-1 0-2 1.5-2 3 0 3 5.3 9 10 9 1.6 0 2.5-1.4 2.5-2.8l-3.6-1.8-1.5 1.7a10 10 0 0 1-4.5-4.4l1.6-1.5L9 6Z"/></svg>Share to WhatsApp</button>'
+}
+async function shareSchedule(canvas,k){
+  // Encode in the tap handler to keep user activation for mobile share sheets.
+  const name='Jadual-'+k+'.png'
+  let png
+  try{
+    const data=canvas.toDataURL('image/png')
+    if(!data.startsWith('data:image/png;base64,'))throw Error()
+    png=new Blob([Uint8Array.from(atob(data.split(',')[1]),ch=>ch.charCodeAt(0))],{type:'image/png'})
+  }catch{
+    alert('Could not create the schedule image. Try exporting the PDF.')
+    return
+  }
+  let message='This browser cannot share image files directly. You can download the PNG and attach it in WhatsApp.'
+  try{
+    if(navigator.share&&navigator.canShare){
+      const files=[new File([png],name,{type:png.type})]
+      if(navigator.canShare({files})){
+        await navigator.share({files})
+        return
+      }
+    }
+  }catch(error){
+    if(error.name==='AbortError')return
+    message='Sharing could not start. You can download the PNG and attach it in WhatsApp.'
+  }
+  const dialog=document.createElement('dialog')
+  dialog.innerHTML='<form method="dialog"><h2>Share to WhatsApp</h2><p>'+message+'</p><div class="form-footer"><button class="btn">Cancel</button><button class="btn primary" value="download">Download PNG</button></div></form>'
+  dialog.querySelector('[value=download]').onclick=()=>downloadFile(png,name)
+  dialog.onclose=()=>dialog.remove()
+  document.body.append(dialog)
+  dialog.showModal()
 }
 function pdf(jpeg,W,H){
   const size=[595,842]
