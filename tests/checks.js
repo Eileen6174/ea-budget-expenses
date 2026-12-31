@@ -336,9 +336,30 @@ try{
  assert((await blob.text()).includes('842 595'),'pdf landscape')
  await Bank.exportReport(2)
  assert((await blob.slice(0,2).text())==='PK','xlsx')
+ let caption,copied
+ mockShare(()=>true,({files,text})=>{shared=files[0];caption=text})
  await Bank.exportReport(3)
+ assert(caption==='Group Bank Balance @ '+oldDate.split('-').reverse().join('/'),'caption date')
  const png=await createImageBitmap(shared)
- assert(shared.name.startsWith('Group-Bank')&&png.width===3352&&png.height===1260,'png')
+ assert(shared.name.startsWith('Group-Bank')&&png.width===3400&&png.height===1308,'png')
+ const probe=document.createElement('canvas')
+ probe.width=png.width;probe.height=png.height
+ const pixels=probe.getContext('2d')
+ pixels.drawImage(png,0,0)
+ for(const [x,y,w,h] of [[0,0,3400,24],[0,1284,3400,24],[0,0,24,1308],[3376,0,24,1308]]){
+  assert(pixels.getImageData(x,y,w,h).data.every(v=>v===255),'opaque white margin')
+ }
+ assert(pixels.getImageData(24,24,1,1).data[0]===0,'border starts at margin')
+ changeDate('2020-01-02')
+ await Bank.exportReport(3)
+ assert(caption==='Group Bank Balance @ 02/01/2020','historical caption')
+ mockShare(data=>!data.text,({files,text})=>{shared=files[0];caption=text})
+ await Bank.exportReport(3)
+ assert(!caption&&shared.name.endsWith('2020-01-02.png'),'image-only fallback')
+ Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:text=>{copied=text}}})
+ q('[data-do=caption]').click()
+ assert(copied==='Group Bank Balance @ 02/01/2020','copy caption')
+ changeDate(oldDate)
  printed=false
  await Bank.exportReport(0)
  assert(printed,'print')

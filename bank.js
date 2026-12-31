@@ -15,6 +15,17 @@ function alignment(j,value,header=false){
  return j<3||value==='Nil'?'left':'right'
 }
 const day=d=>d.split('-').reverse().join('/')
+const shareCaption=()=> 'Group Bank Balance @ '+day(date)
+async function copyCaption(button){
+ const text=shareCaption()
+ try{
+  await navigator.clipboard.writeText(text)
+  button.textContent='Caption copied'
+  setTimeout(()=>{button.textContent='Copy caption'},2000)
+ }catch{
+  window.prompt('Copy this WhatsApp caption',text)
+ }
+}
 const seed=()=>({
  companies:['KB','CMG'].map((name,seq)=>({id:name,name,short:name,seq,active:true})),
  accounts:[
@@ -213,7 +224,7 @@ function render(){
  const companies=[...new Map([...Object.values(reports).flat(),...g].map(c=>[c.id,c])).values()]
  root.innerHTML=nav+line(field('date','Report date',date,'date')+(tab===2?
  '<label>Company<select name="filter"><option value="">All companies</option>'+options(companies,filter)+'</select></label><label>Saved reports<select name="history"><option value="">Choose date ('+history.length+')</option>'+options(history.map(id=>({id,name:day(id)})),reports[date]?date:'')+'</select></label>':'')+
- ['Print','Export PDF','Export Excel','Share to WhatsApp'].map((t,i)=>button('export',t,i)).join(''))+
+ ['Print','Export PDF','Export Excel','Share to WhatsApp'].map((t,i)=>button('export',t,i)).join('')+button('caption','Copy caption'))+
  '<div id="bankdrop"><label>Choose screenshots <input type="file" accept="image/*" multiple></label> Drop images or paste with Ctrl + V · Processed on this device <output></output></div>'+
  '<div class="bankline" id="bankProgress">'+progress(g)+'</div>'+
  (review.length?'<form id="verify"><b>Check against the screenshot before confirming. Blank amounts keep existing values.</b>'+
@@ -287,6 +298,7 @@ root.onclick=e=>{
  const b=e.target.closest('[data-do]')
  if(!b||busy||e.target.matches('input'))return
  const {do:action,id}=b.dataset
+ if(action==='caption')return copyCaption(b)
  if(action==='export'){exportReport(+id).catch(err=>{if(err.name!=='AbortError')alert(err.message)});return}
  if(action==='remove'){b.parentNode.remove();return}
  if(action==='term')return
@@ -594,9 +606,13 @@ async function exportReport(mode){
  if(!groups.length)throw Error('No accounts to export.')
  const w=paperWidth,h=titleHeight+headerHeight+rowHeight*rows(groups).length
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
- canvas.width=(w+2)*4;canvas.height=(h+2)*4;ctx.scale(4,4)
+ // Apply the PNG margin in output pixels before scaling the report.
+ const margin=mode===3?24:0
+ canvas.width=(w+2)*4+2*margin
+ canvas.height=(h+2)*4+2*margin
  const sheet=[]
- ctx.fillStyle='#fff';ctx.fillRect(0,0,w+2,h+2);ctx.translate(1,1)
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+ ctx.translate(margin,margin);ctx.scale(4,4);ctx.translate(1,1)
  ctx.textBaseline='middle'
  function draw(values,style,count=1,index=0){
   const title=style==='title'
@@ -656,7 +672,9 @@ async function exportReport(mode){
   return
  }
  const file=new File([unpack(canvas.toDataURL().split(',')[1])],name+'.png',{type:'image/png'})
- if(navigator.canShare?.({files:[file]}))return navigator.share({files:[file],title:'Group Bank Balance'})
+ const files=[file],payload={files,text:shareCaption()}
+ if(navigator.share&&navigator.canShare?.(payload))return navigator.share(payload)
+ if(navigator.share&&navigator.canShare?.({files}))return navigator.share({files})
  downloadFile(file,file.name)
 }
 return {start,refresh,parse,seed,snapshot,cents,money,total,cells,exportReport,recognize}
