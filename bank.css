@@ -27,4 +27,9 @@
 #bankpaper td[data-do]{position:relative;cursor:pointer}
 #bank #bankpaper td input{position:absolute;inset:0;width:100%;height:100%;padding:0 6px 0 2px;border:0;border-radius:0;outline:2px solid black;outline-offset:-2px;box-shadow:none;text-align:right;background:white;color:black;font:inherit}
 #verify strong{color:#914b00;background:#fff1cf}
+#verify .candidate{border-bottom:1px solid #bacddd;padding:6px 0}
+#verify .candidate .bankline{margin:3px 0;align-items:end}
+#verify .candidate input:not([type=checkbox]){width:128px;text-align:right}
+#verify .candidate .remember{display:flex;align-items:center}
+#verify .candidate output{align-self:center;font-weight:600}
 @media(max-width:650px){#modules{grid-template-columns:repeat(3,1fr)}#bank{padding:7px}#bank .bankline{gap:5px}#bank button{padding:7px;font-size:12px}}

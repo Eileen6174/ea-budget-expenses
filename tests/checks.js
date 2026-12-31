@@ -344,6 +344,41 @@ try{
  assert(printed,'print')
  assert(document.documentElement.scrollWidth<=innerWidth,'bank overflow')
  URL.createObjectURL=realURL
+ async function testMaybank(){
+  const image=new Image()
+  image.src=window.testImage
+  await image.decode()
+  const canvas=document.createElement('canvas')
+  canvas.width=image.width;canvas.height=image.height
+  canvas.getContext('2d').drawImage(image,0,0)
+  const source=new File([await new Promise(r=>canvas.toBlob(r))],'fixture.png',{type:'image/png'})
+  await Bank.recognize([source])
+  const preview=[...document.querySelectorAll('#verify .candidate')]
+  assert(preview.length===4,'four Maybank rows')
+  const extracted=preview.map((div,i)=>{
+   const id=['a7','a0','a1','a2'][i]
+   assert(div.querySelector('select').value===id&&['Matched','Verify account'].includes(div.querySelector('output').textContent),'Maybank match '+i)
+   assert(div.querySelector('b').textContent.startsWith(i?'KB':'CMG')&&/\d{12}$/.test(div.querySelector('b').textContent),'company and reference '+i)
+   return ['current','available'].map(key=>div.querySelector('[name='+key+']').value)
+  })
+  if(window.expectedAmounts)assert(extracted.flat().join(',')===window.expectedAmounts,'Maybank amounts')
+  const untouched=amount('a3')
+  q('#verify').requestSubmit()
+  await waitSave()
+  await Bank.refresh()
+  assert(amount('a3')===untouched,'other bank preserved')
+  const availableCents=extracted.map(pair=>Bank.cents(pair[1]))
+  const totals=[...document.querySelectorAll('#bankpaper td[data-col="7"]')]
+  assert(totals[0].textContent.startsWith(Bank.money(availableCents.slice(1).reduce((s,n)=>s+n,0)))&&
+   totals[1].textContent.startsWith(Bank.money(availableCents[0])),'Maybank company totals')
+  for(const [i,id] of ['a7','a0','a1','a2'].entries()){
+   const [current,available]=extracted[i].map(Bank.cents)
+   const row=q('[data-do=available][data-id='+id+']').parentNode
+   assert(amount(id)===Bank.money(available),'saved available '+i)
+   assert(row.querySelector('[data-col="5"]').textContent===(i<2?'Nil':Bank.money(current)),'saved ledger '+i)
+   assert(row.querySelector('[data-col="4"]').textContent===(i<2?'Nil':Bank.money(available-current)),'saved limit '+i)
+  }
+ }
  const cv=document.createElement('canvas'),ctx=cv.getContext('2d')
  cv.width=1000;cv.height=400
  ctx.fillStyle='white';ctx.fillRect(0,0,1000,400)
@@ -402,7 +437,25 @@ try{
  assert(amount('a2')==='40,042.47'&&amount('a1')==='-'&&amount('a0')==='10.00','OCR only updates matched account')
  changeDate(future(5))
  assert(amount('a2')==='(12.34)','previous report unaffected by OCR')
+ ctx.fillStyle='white';ctx.fillRect(0,0,1000,400)
+ ctx.fillStyle='black'
+ sample.replace('2653','9988').split('\n').forEach((s,i)=>ctx.fillText(s,40,60+i*65))
+ const unknown=new File([await new Promise(r=>cv.toBlob(r))],'unknown.png',{type:'image/png'})
+ await Bank.recognize([unknown])
+ const choose=q('.candidate select')
+ assert(!choose.value,'unknown number needs verification')
+ choose.value='a2'
+ choose.dispatchEvent(new Event('change',{bubbles:true}))
+ assert(!q('.remember').hidden,'offer mapping')
+ q('[name=remember]').checked=true
+ q('#verify').requestSubmit()
+ await waitSave()
+ await Bank.refresh()
+ await Bank.recognize([unknown])
+ assert(q('.candidate select').value==='a2','confirmed mapping survives refresh')
+ q('[data-do=discard]').click()
  
+ if(window.testImage)await testMaybank()
  log('PASS '+blob.size+' width '+innerWidth)
 }catch(err){log('FAIL '+err+' '+err.stack)}
 })()

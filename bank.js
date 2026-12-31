@@ -59,12 +59,16 @@ async function uploadBank(table,value){
   if(!rows.length)throw Error('Another device saved changes. Refresh with PA.')
   rev[table]++
 }
-async function save(table,value){
+async function save(table,value,learned){
  if(busy)return
  busy=root.inert=true
  pending++
  try{
   await writes
+  if(learned){
+   await uploadBank('bank_settings',learned)
+   settings=learned
+  }
   await uploadBank(table,value)
   if(table==='bank_settings')settings=value
   else {reports=value;review=[]}
@@ -172,7 +176,7 @@ function edit(k,id){
  pane.innerHTML='<form autocomplete="off">'+line(field('name',account?'Account display name':'Company name',a.name,'text','required')+
  (account?'<label>Company<select name="company">'+options(settings.companies,a.company)+'</select></label>'+
  field('bank','Bank name',a.bank,'text','required')+field('number','Full account number',a.number,'text','inputmode="numeric" pattern="[0-9 ]*"')+
- field('aliases','Aliases, comma separated',a.aliases)+field('branch','Branch',a.branch):field('short','Short name',a.short,'text','required'))+
+ field('aliases','Last four digits or aliases, comma separated',a.aliases)+field('branch','Branch',a.branch):field('short','Short name',a.short,'text','required')+field('aliases','Company aliases, comma separated',a.aliases))+
  field('seq','Display sequence',a.seq,'number','required')+'<label><input type="checkbox" name="active" '+(a.active?'checked':'')+'> Active</label>')+
  (account?'<p>Year 0001 sets the initial terms. Add a date to change either value, carrying over the other.</p><section>'+a.terms.map(term).join('')+'</section>'+button('term','+ Effective date'):'')+
  '<button>Save settings</button>'+button('cancel','Cancel')+'</form>'
@@ -183,7 +187,7 @@ function edit(k,id){
   try{
    const f=new FormData(form),next=structuredClone(settings)
    const item={id:id||uid(),active:f.has('active'),seq:+f.get('seq')}
-   for(const key of account?['name','company','number','bank','aliases','branch']:['name','short'])item[key]=f.get(key).trim()
+   for(const key of account?['name','company','number','bank','aliases','branch']:['name','short','aliases'])item[key]=f.get(key).trim()
    if(account){
     item.number=item.number.replaceAll(' ','')
     item.terms=f.getAll('from').map((from,i)=>({from,rate:cents(f.getAll('rate')[i]),pay:cents(f.getAll('pay')[i])})).sort((a,b)=>a.from.localeCompare(b.from))
@@ -213,10 +217,12 @@ function render(){
  '<div id="bankdrop"><label>Choose screenshots <input type="file" accept="image/*" multiple></label> Drop images or paste with Ctrl + V · Processed on this device <output></output></div>'+
  '<div class="bankline" id="bankProgress">'+progress(g)+'</div>'+
  (review.length?'<form id="verify"><b>Check against the screenshot before confirming. Blank amounts keep existing values.</b>'+
- review.map((r,i)=>'<div class="candidate">'+html(r.source)+' · '+html(r.bank)+' '+html(r.ref)+
+ review.map((r,i)=>'<div class="candidate"><small>'+html(r.source)+' · '+html(r.bank)+'</small>'+
  (r.date&&r.date!==date?' <strong>Warning — screenshot dated '+day(r.date)+' differs from '+day(date)+'</strong>':'')+
- line('<select aria-label="Account"><option value="">Select account or skip</option>'+options(g.flatMap(c=>c.rows.map(a=>({id:a.id,name:c.short+' · '+a.name+(a.rate==null?' (non-OD)':'')}))),r.id)+'</select>'+
- field('current','Current',r.current??'')+field('available','Available',r.available??'')+button('skip','Skip',i))+'</div>').join('')+
+ line('<b>'+html(r.company||'Unknown company')+'<br>'+html(r.ref)+'</b><label>Report account<select aria-label="Account"><option value="">Skip unmatched</option>'+options(g.flatMap(c=>c.rows.map(a=>({id:a.id,name:c.short+' · '+a.name+(a.rate==null?' (non-OD)':'')}))),r.id)+'</select></label>'+
+ field('current','Current / ledger',r.current??'')+field('available','Available',r.available??'')+
+ '<output></output>'+button('skip','Skip',i))+
+ (/^\d{4,20}$/.test(r.ref)?'<label class="remember" hidden><input type="checkbox" name="remember" '+(r.remember?'checked':'')+'> Remember this number for the selected account</label>':'')+'</div>').join('')+
  '<button>Confirm balances</button>'+button('discard','Discard')+'</form>':'')+
  '<section id="bankpaper"><div style="width:'+(paperWidth+2)+'px;--title:'+titleHeight+'px;--header:'+headerHeight+'px;--row:'+rowHeight+'px"><table><colgroup>'+widths.map(w=>'<col style="width:'+w+'px">').join('')+'</colgroup><thead><tr class="paperTitle"><th colspan="6">Group Bank Balance</th><th colspan="3">'+day(date)+'</th></tr><tr>'+heads.map((h,j)=>'<th style="text-align:'+alignment(j,h,true)+'"'+(j?'':' aria-label="Company"')+'>'+h+'</th>').join('')+'</tr></thead><tbody>'+
  list.map(c=>c.rows.map((a,i)=>'<tr'+(i?'':' class="companyStart"')+'>'+cells(c,a).map((v,j)=>{
@@ -227,28 +233,49 @@ function render(){
  (editable?' tabindex="0" role="button" aria-label="Edit '+html(a.name+' '+heads[j]+' '+v)+'" data-do="'+(j===5?'current':'available')+'" data-id="'+html(a.id)+'"':'')+'>'+html(v)+'</td>'
  }).join('')+'</tr>').join('')).join('')+
  '</tbody></table></div></section>'
- if(review.length)byId('verify').onsubmit=confirmReview
+ if(review.length){
+  byId('verify').onsubmit=confirmReview
+  root.querySelectorAll('.candidate').forEach((div,i)=>{
+   const r=review[i],select=div.querySelector('select')
+   const update=()=>{
+    const a=rows(g).find(x=>x.id===select.value)
+    const missingAmount=!div.querySelector('[name=available]').value||(a?.rate!=null&&!div.querySelector('[name=current]').value)
+    div.querySelector('output').textContent=!a?'Unmatched':missingAmount?'Check amounts':a.id!==r.original?'Selected':r.suggested?'Verify account':'Matched'
+    const label=div.querySelector('.remember')
+    if(label)label.hidden=!a||(a.id===r.original&&!r.suggested)
+   }
+   div.oninput=update
+   select.onchange=update
+   update()
+  })
+ }
 }
-const writeReport=g=>save('bank_reports',{...reports,[date]:g})
 function confirmReview(e){
  e.preventDefault()
  const g=report(),seen=new Set()
  try{
- for(const div of root.querySelectorAll('.candidate')){
+ let learned
+ for(const [i,div] of root.querySelectorAll('.candidate').entries()){
   const id=div.querySelector('select').value
-  if(!id)throw Error('Choose an account or skip the screenshot.')
+  if(!id)continue
   if(seen.has(id))throw Error('Duplicate account. Keep only one result per account.')
   seen.add(id)
   const a=rows(g).find(x=>x.id===id)
   let changed=false
-  for(const input of div.querySelectorAll('input')){
+  for(const input of div.querySelectorAll('input:not([type=checkbox])')){
    if(input.name==='current'&&a.rate==null)continue
    const v=cents(input.value)
    if(v!=null){a[input.name]=v;changed=true}
   }
-  if(!changed)throw Error('Enter a readable balance or skip this result.')
+  if(!changed){seen.delete(id);continue}
+  if(div.querySelector('.remember:not([hidden]) input:checked')){
+   learned??=structuredClone(settings)
+   const target=learned.accounts.find(a=>a.id===id)
+   target.aliases=[...new Set([...target.aliases.split(','),review[i].ref].map(x=>x.trim()).filter(Boolean))].join(', ')
+  }
  }
- writeReport(g)
+ if(!seen.size)throw Error('Choose an account with a readable balance before confirming.')
+ save('bank_reports',{...reports,[date]:g},learned)
  }catch(err){alert(err.message)}
 }
 root.onkeydown=e=>{
@@ -265,7 +292,7 @@ root.onclick=e=>{
  if(action==='skip'){
   root.querySelectorAll('.candidate').forEach((div,i)=>{
    review[i].id=div.querySelector('select').value
-   for(const input of div.querySelectorAll('input'))review[i][input.name]=input.value
+   for(const input of div.querySelectorAll('input'))review[i][input.name]=input.type==='checkbox'?input.checked:input.value
   })
   review.splice(+id,1)
  }
@@ -378,6 +405,107 @@ function parse(text,accounts,source){
  if(item)result.push(item)
  return result.length?result:[fresh()]
 }
+const normalize=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'')
+function companyFor(text,companies){
+ const key=normalize(text)
+ const hits=companies.filter(c=>[c.name,c.short,...(c.aliases||'').split(',')].some(alias=>{
+  const name=normalize(alias)
+  return name&&(key===name||key===name+'SDNBHD'||(name.length>3&&key.includes(name)))
+ }))
+ if(hits.length)return hits.length===1?hits[0]:null
+ const base=key.replace(/SDNBHD$/,'')
+ const initials=text.toUpperCase().replace(/[^A-Z ]/g,' ').trim().split(/ +/).filter(w=>!['SDN','BHD'].includes(w)).map(w=>w[0]).join('')
+ const possible=companies.filter(c=>{
+  const code=normalize(c.short)
+  if(code.length<2||code[0]!==base[0])return false
+  const consonants=base.replace(/[AEIOU]/g,'')
+  return code===initials||(code.length>=3&&consonants.endsWith(code.slice(1)))
+ })
+ return possible.length===1?possible[0]:null
+}
+function matchMaybank(ref,company,accounts){
+ if(!/^\d{4,20}$/.test(ref))return ''
+ const candidates=accounts.filter(a=>identify(a.bank)==='MBB'&&(!company||company.id===a.company))
+ const aliases=a=>a.aliases.split(',').map(x=>x.trim())
+ const exact=candidates.filter(a=>a.number===ref||aliases(a).includes(ref))
+ const last=ref.slice(-4)
+ const hits=exact.length?exact:candidates.filter(a=>
+  (!a.number||ref.length===4)&&(a.number.endsWith(last)||aliases(a).includes(last)||normalize(a.name)==='MBB'+last))
+ return hits.length===1?hits[0].id:''
+}
+function tableAmount(text){
+ const raw=text.replace(/MYR|RM/gi,'').replace(/[−–—]/g,'-').replace(/\s/g,'')
+ if(!/^(?:-?[\d,]+\.\d{2}|\([\d,]+\.\d{2}\))$/.test(raw))return null
+ try{return decimal(cents(raw))}catch{return null}
+}
+async function maybankTable(worker,canvas,data,accounts,source){
+ if(banks.some(([re,code])=>code!=='MBB'&&re.test(data.text)))return null
+ const words=data.words||[]
+ const mid=w=>(w.bbox.x0+w.bbox.x1)/2
+ const y=w=>(w.bbox.y0+w.bbox.y1)/2
+ const find=name=>words.find(w=>normalize(w.text)===name)
+ const currency=find('CURRENCY'),ledger=find('LEDGER'),available=find('AVAILABLE')
+ if(!currency||!ledger||!available||!find('NUMBER')||!find('ACCOUNT')||
+    !(mid(currency)<mid(ledger)&&mid(ledger)<mid(available)))return null
+ const {width,height}=canvas
+ const col1=(mid(find('NUMBER'))+mid(currency))/2
+ const col2=(mid(currency)+mid(ledger))/2
+ const col3=(mid(ledger)+mid(available))/2
+ const ctx=canvas.getContext('2d')
+ const pixels=ctx.getImageData(0,0,width,height).data
+ // Long horizontal rules separate rows even when one balance wraps to another line.
+ const lines=[]
+ for(let i=Math.ceil(currency.bbox.y1)+2;i<height-2;i++){
+  let darker=0
+  for(let x=0;x<width;x+=4){
+   const k=4*(i*width+x)
+   if(pixels[k]+12<Math.min(pixels[k-8*width],pixels[k+8*width]))darker++
+  }
+  if(darker*4>width*.75&&i-(lines.at(-1)||0)>5)lines.push(i)
+ }
+ const anchors=words.filter(w=>mid(w)<col1&&y(w)>y(currency)&&/^\d{4,20}$/.test(w.text)).sort((a,b)=>y(a)-y(b))
+ if(!anchors.length&&!lines.length)return null
+ const pad=currency.bbox.y1-currency.bbox.y0
+ const starts=anchors.map(a=>Math.max(0,a.bbox.y0-pad))
+ const headerEnd=Math.ceil(currency.bbox.y1+pad)
+ const firstStart=starts.length&&starts[0]<headerEnd+pad*3?starts[0]:headerEnd
+ const dividers=lines.filter(line=>line>firstStart+pad*2)
+ const cuts=dividers.length>=anchors.length-1&&dividers.length?[firstStart,...dividers]:starts
+ if(!cuts.length)return null
+ if(height-cuts.at(-1)>pad*2)cuts.push(height)
+ const result=[]
+ async function amount(x0,x1,top,bottom){
+  const crop=document.createElement('canvas')
+  crop.width=Math.round((x1-x0)*1.5);crop.height=Math.round((bottom-top)*1.5)
+  const c=crop.getContext('2d')
+  c.drawImage(canvas,x0,top,x1-x0,bottom-top,0,0,crop.width,crop.height)
+  const img=c.getImageData(0,0,crop.width,crop.height)
+  for(let i=0;i<img.data.length;i+=4){
+   const v=Math.min(255,Math.max(0,(img.data[i+1]-115)*3))
+   img.data[i]=img.data[i+1]=img.data[i+2]=v
+  }
+  c.putImageData(img,0,0)
+  const {data:{text}}=await worker.recognize(crop)
+  return tableAmount(text)
+ }
+ for(let i=1;i<cuts.length;i++){
+  const top=cuts[i-1]+4,bottom=cuts[i]-4
+  if(bottom-top<pad*2)continue
+  const first=words.filter(w=>mid(w)<col1&&y(w)>=top&&y(w)<bottom)
+  const numbers=first.filter(w=>/^\d{4,20}$/.test(w.text))
+  const ref=numbers.length===1?numbers[0].text:''
+  const name=first.filter(w=>w.text!==ref).map(w=>w.text).join(' ')
+  const company=companyFor(name,settings.companies)
+  const current=numbers.length>1?null:await amount(col2,col3,top,bottom)
+  const available=numbers.length>1?null:await amount(col3,width-5,top,bottom)
+  const id=matchMaybank(ref,company,accounts)
+  const same=accounts.filter(a=>a.company===company?.id&&identify(a.bank)==='MBB')
+  const suggested=!id&&ref.length>=4&&same.length===1&&!same[0].number&&!same[0].aliases&&normalize(same[0].name)==='MBB'
+  result.push({source,bank:'MBB',company:company?.short||name,ref,current,available,id:suggested?same[0].id:id,suggested})
+ }
+ return result.length?result:null
+}
+
 async function recognize(files){
  if(!files.length||busy||!settings||tab===1||root.hidden||root.inert)return
  root.querySelector('#bankpaper input')?.blur()
@@ -404,7 +532,9 @@ async function recognize(files){
    image.close()
    const {data}=await worker.recognize(canvas)
    const accounts=rows(report()).map(a=>settings.accounts.find(x=>x.id===a.id)||a)
-   review.push(...parse(data.text,accounts,file.name))
+   const found=await maybankTable(worker,canvas,data,accounts,file.name)
+   const parsed=parse(data.text,accounts,file.name)
+   for(const r of found||parsed)review.push({...r,original:r.id,date:r.date||parsed[0]?.date})
   }
  }catch(err){alert('Could not read screenshot. Use PNG or JPEG, or enter balances manually. '+err)}
  finally{worker?.terminate();busy=false;render()}
