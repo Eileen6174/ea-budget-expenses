@@ -278,6 +278,19 @@ try{
  const g=Bank.snapshot(Bank.seed(),'2026-01-01')
  assert(Bank.cells(g[0],g[0].rows[0])[4]==='Nil','non OD')
  assert(Bank.total([{rate:null,available:10},{rate:null,available:20}])==='0.30','exact')
+ const [kb,cmg]=Bank.snapshot(Bank.seed(),'2026-01-01')
+ for(const account of [...kb.rows,...cmg.rows]){
+   account.available=0
+   if(account.rate!=null)account.current=-50995753
+ }
+ kb.rows[0].available=10000
+ kb.rows[1].available=4004247
+ kb.rows[2].available=-4250
+ cmg.rows[0].available=50000
+ cmg.rows[1].available=20003
+ assert(Bank.cells(kb,kb.rows[0])[7]==='40,099.97','KB available subtotal')
+ assert(Bank.cells(cmg,cmg.rows[0])[7]==='700.03','CMG available subtotal')
+ assert(Bank.total([...kb.rows,...cmg.rows])==='40,800.00','group available subtotal')
  const editBal=async(key,v)=>{
    q('[data-do='+key+'][data-id=a1]').click()
    const input=q('#bankpaper input')
