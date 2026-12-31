@@ -344,6 +344,41 @@ try{
  assert(printed,'print')
  assert(document.documentElement.scrollWidth<=innerWidth,'bank overflow')
  URL.createObjectURL=realURL
+ async function testReflex(){
+  const source=await new Promise((resolve,reject)=>{
+   const req=new XMLHttpRequest()
+   req.open('GET',window.rhbImage)
+   req.responseType='blob'
+   req.onload=()=>resolve(new File([req.response],'reflex.jpeg',{type:'image/jpeg'}))
+   req.onerror=reject
+   req.send()
+  })
+  const others=()=>[...document.querySelectorAll('#bankpaper td[data-do]:not([data-id=a4])')].map(td=>td.textContent).join('|')
+  const before=others()
+  await Bank.recognize([source])
+  assert(q('.candidate select')?.value==='a4'&&q('.candidate select').options.length===2,'only RHB Sales selected')
+  const values=['current','available'].map(key=>q('#verify [name='+key+']').value)
+  assert(values.every(Boolean)&&values.join(',')===window.rhbAmounts,'both Reflex columns')
+  q('#verify').requestSubmit()
+  await waitSave()
+  await Bank.refresh()
+  const cell=q('[data-do=available][data-id=a4]')
+  assert(cell.textContent===Bank.money(Bank.cents(values[1]))&&before===others(),'only RHB saved')
+  for(const col of [4,5])assert(cell.parentElement.querySelector('[data-col="'+col+'"]').textContent==='Nil','RHB non-OD')
+  q('[data-do=tab][data-id="1"]').click()
+  q('[data-do=accounts][data-id=""]').click()
+  q('[name=name]').value='Second RHB'
+  q('[name=bank]').value='RHB Bank'
+  q('form').requestSubmit()
+  await waitSave()
+  q('[data-do=tab][data-id="0"]').click()
+  changeDate(future(12))
+  await waitSave()
+  await Bank.recognize([source])
+  const selection=q('.candidate select')
+  assert(selection.value===''&&selection.options.length===3&&q('.candidate output').textContent==='Select RHB account','multiple RHB accounts require confirmation')
+  q('[data-do=discard]').click()
+ }
  async function testMaybank(){
   const image=new Image()
   image.src=window.testImage
@@ -456,6 +491,7 @@ try{
  q('[data-do=discard]').click()
  
  if(window.testImage)await testMaybank()
+ if(window.rhbImage)await testReflex()
  log('PASS '+blob.size+' width '+innerWidth)
 }catch(err){log('FAIL '+err+' '+err.stack)}
 })()

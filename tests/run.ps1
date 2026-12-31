@@ -1,4 +1,5 @@
-param([string]$Chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe',[string]$MaybankImage,[ValidatePattern('^[0-9.,-]+$')][string]$ExpectedAmounts)
+param([string]$Chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe',[string]$MaybankImage,[ValidatePattern('^[0-9.,-]+$')][string]$ExpectedAmounts,
+    [string]$RhbImage,[ValidatePattern('^[0-9.,-]+$')][string]$RhbAmounts)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $work = Join-Path $env:TEMP ("personal-apps-tests-" + [guid]::NewGuid())
@@ -8,6 +9,10 @@ foreach ($file in 'bank.js','bank.css','church.js','online.js','profiles.js','pe
 }
 Copy-Item (Join-Path $root vendor) $work -Recurse
 $page = [IO.File]::ReadAllText((Join-Path $root 'index.html'))
+if ($RhbImage) {
+    $url = ([uri](Resolve-Path -LiteralPath $RhbImage).Path).AbsoluteUri
+    $page = $page.Replace('</body>', '<script>window.rhbImage='+ (ConvertTo-Json -Compress $url) +';window.rhbAmounts="'+$RhbAmounts+'"</script></body>')
+}
 if ($MaybankImage) {
     $url = ([uri](Resolve-Path -LiteralPath $MaybankImage).Path).AbsoluteUri
     $page = $page.Replace('</body>', '<script>window.testImage='+ (ConvertTo-Json -Compress $url) +';window.expectedAmounts="'+$ExpectedAmounts+'"</script></body>')

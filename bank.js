@@ -219,7 +219,7 @@ function render(){
  (review.length?'<form id="verify"><b>Check against the screenshot before confirming. Blank amounts keep existing values.</b>'+
  review.map((r,i)=>'<div class="candidate"><small>'+html(r.source)+' · '+html(r.bank)+'</small>'+
  (r.date&&r.date!==date?' <strong>Warning — screenshot dated '+day(r.date)+' differs from '+day(date)+'</strong>':'')+
- line('<b>'+html(r.company||'Unknown company')+'<br>'+html(r.ref)+'</b><label>Report account<select aria-label="Account"><option value="">Skip unmatched</option>'+options(g.flatMap(c=>c.rows.map(a=>({id:a.id,name:c.short+' · '+a.name+(a.rate==null?' (non-OD)':'')}))),r.id)+'</select></label>'+
+ line('<b>'+html(r.company||'Unknown company')+'<br>'+html(r.ref)+'</b><label>Report account<select aria-label="Account"><option value="">Skip unmatched</option>'+options(g.flatMap(c=>c.rows.filter(a=>!r.allowed||r.allowed.includes(a.id)).map(a=>({id:a.id,name:c.short+' · '+a.name+(a.rate==null?' (non-OD)':'')}))),r.id)+'</select></label>'+
  field('current','Current / ledger',r.current??'')+field('available','Available',r.available??'')+
  '<output></output>'+button('skip','Skip',i))+
  (/^\d{4,20}$/.test(r.ref)?'<label class="remember" hidden><input type="checkbox" name="remember" '+(r.remember?'checked':'')+'> Remember this number for the selected account</label>':'')+'</div>').join('')+
@@ -240,7 +240,8 @@ function render(){
    const update=()=>{
     const a=rows(g).find(x=>x.id===select.value)
     const missingAmount=!div.querySelector('[name=available]').value||(a?.rate!=null&&!div.querySelector('[name=current]').value)
-    div.querySelector('output').textContent=!a?'Unmatched':missingAmount?'Check amounts':a.id!==r.original?'Selected':r.suggested?'Verify account':'Matched'
+    const prompt=r.allowed?(r.allowed.length?'Select RHB account':'No active RHB account on this report'):'Unmatched'
+    div.querySelector('output').textContent=!a?prompt:missingAmount?'Check amounts':a.id!==r.original?'Selected':r.suggested?'Verify account':'Matched'
     const label=div.querySelector('.remember')
     if(label)label.hidden=!a||(a.id===r.original&&!r.suggested)
    }
@@ -258,6 +259,7 @@ function confirmReview(e){
  for(const [i,div] of root.querySelectorAll('.candidate').entries()){
   const id=div.querySelector('select').value
   if(!id)continue
+  if(review[i].allowed&&!review[i].allowed.includes(id))throw Error('Select an active RHB account.')
   if(seen.has(id))throw Error('Duplicate account. Keep only one result per account.')
   seen.add(id)
   const a=rows(g).find(x=>x.id===id)
@@ -506,6 +508,48 @@ async function maybankTable(worker,canvas,data,accounts,source){
  return result.length?result:null
 }
 
+function reflexTable(canvas,data,source){
+ const header=data.lines?.find(line=>/ledger\s+balance\s*\(RM\).*available\s+balance\s*\(RM\)/i.test(line.text))
+ if(!header)return null
+ const domain=/\breflex\s*\.\s*rhbgroup\s*\.\s*com\b/i.test(data.text)
+ // A blue navigation bar can corroborate a partially read brand, never identify a bank alone.
+ if(!domain){
+  if(!/\b(?:RHB|Reflex|rhbgroup)\b/i.test(data.text))return null
+  const ctx=canvas.getContext('2d')
+  let blue=false
+  for(let y=0;y<header.bbox.y0&&!blue;y+=6){
+   const pixels=ctx.getImageData(0,y,canvas.width,1).data
+   let count=0
+   for(let x=0;x<pixels.length;x+=4){
+    if(pixels[x+2]>110&&pixels[x+2]>pixels[x]+65&&pixels[x+1]>pixels[x]+30)count++
+   }
+   blue=count>canvas.width*.55
+  }
+  if(!blue)return null
+ }
+ const available=header.words.find(w=>/^available/i.test(w.text))
+ const unit=header.words.find(w=>/RM/i.test(w.text))
+ if(!available||!unit)return null
+ const split=(unit.bbox.x1+available.bbox.x0)/2
+ const height=header.bbox.y1-header.bbox.y0
+ const active=settings.accounts.filter(a=>a.active&&identify(a.bank)==='RHB'&&
+  settings.companies.some(c=>c.active&&c.id===a.company))
+ const allowed=rows(report()).filter(a=>identify(a.bank)==='RHB'&&active.some(x=>x.id===a.id)).map(a=>a.id)
+ const result=[]
+ for(const line of data.lines){
+  if(line.bbox.y0<header.bbox.y1)continue
+  if(/go to page|page\s*\d|download|print/i.test(line.text))break
+  if(!/\d[.,]\d{2}/.test(line.text))continue
+  const words=line.words.filter(w=>w.bbox.x1>header.bbox.x0-height)
+  const read=right=>tableAmount(words.filter(w=>((w.bbox.x0+w.bbox.x1)/2>=split)===right).map(w=>w.text).join(' '))
+  result.push({current:read(false),available:read(true)})
+ }
+ if(!result.length)result.push({current:null,available:null})
+ const id=active.length===1&&allowed.length===1&&result.length===1?allowed[0]:''
+ const company=id?settings.companies.find(c=>c.id===active[0].company)?.short:''
+ return result.map(r=>({...r,source,bank:'RHB Reflex',company,ref:'Account number not shown',allowed,id}))
+}
+
 async function recognize(files){
  if(!files.length||busy||!settings||tab===1||root.hidden||root.inert)return
  root.querySelector('#bankpaper input')?.blur()
@@ -532,7 +576,7 @@ async function recognize(files){
    image.close()
    const {data}=await worker.recognize(canvas)
    const accounts=rows(report()).map(a=>settings.accounts.find(x=>x.id===a.id)||a)
-   const found=await maybankTable(worker,canvas,data,accounts,file.name)
+   const found=reflexTable(canvas,data,file.name)||await maybankTable(worker,canvas,data,accounts,file.name)
    const parsed=parse(data.text,accounts,file.name)
    for(const r of found||parsed)review.push({...r,original:r.id,date:r.date||parsed[0]?.date})
   }
