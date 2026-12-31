@@ -1,5 +1,5 @@
-const CACHE = "ea-budget-expenses-v17";
-const ASSETS = ["./bank.js","./bank.css","./vendor/tesseract.min.js","./vendor/write-excel-file.min.js","./vendor/worker.min.js","./vendor/tesseract-core-lstm.wasm.js","./vendor/eng.traineddata.gz","./", "./online.js?v=17", "./profiles.js?v=17", "./church.js?v=17", "./rotation.js?v=15", "./personal.css?v=14", "./index.html", "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+const CACHE = "ea-budget-expenses-v18";
+const ASSETS = ["./bank.js?v=18","./bank.css?v=18","./vendor/tesseract.min.js","./vendor/write-excel-file.min.js","./vendor/worker.min.js","./vendor/tesseract-core-lstm.wasm.js","./vendor/eng.traineddata.gz","./", "./online.js?v=17", "./profiles.js?v=17", "./church.js?v=17", "./rotation.js?v=15", "./personal.css?v=14", "./index.html", "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));

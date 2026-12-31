@@ -1,10 +1,19 @@
 const Bank=(()=>{
 const root=byId('bank'), uid=()=>crypto.randomUUID()
+const widths=[58,81,79,56,114,114,121,114,99]
+const paperWidth=widths.reduce((a,b)=>a+b)
+const titleHeight=29,headerHeight=41,rowHeight=27
 const now=new Date()
 let date=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10)
 let settings,reports,tab=0,filter='',review=[],busy=false
+let writes=Promise.resolve(),lastSaved,inlinePending=0
 const rev={}, titles=['Bank Balance','Bank Settings','History']
-const heads=['Company','Account','Branch','OD %','OD Limit','Current Bal','Available Bal','Total Avai. Bal','Monthly Repayment']
+const heads=['','Account','Branch','OD %','OD Limit','Current Bal','Available Bal','Total Avai. Bal','Monthly Repayment']
+function alignment(j,value,header=false){
+ if(header)return [1,2,4].includes(j)?'left':'center'
+ if([0,3,7].includes(j))return 'center'
+ return j<3||value==='Nil'?'left':'right'
+}
 const day=d=>d.split('-').reverse().join('/')
 const seed=()=>({
  companies:['KB','CMG'].map((name,seq)=>({id:name,name,short:name,seq,active:true})),
@@ -23,6 +32,7 @@ async function read(table,fallback){
  return openRecord({iv,data})
 }
 async function refresh(){
+ await writes
  if(!settings)return
  if(busy||review.length)throw Error('Finish the bank operation or discard the screenshot review first.')
  settings=null
@@ -36,29 +46,51 @@ async function start(){
   const s=await read('bank_settings',seed())
   reports=await read('bank_reports',{})
   settings=s
+  if(tab!==1)carryForward()
   render()
  }catch(e){root.textContent='Cannot open bank records. Reopen Bank Balance to retry. '+e.message}
  finally{busy=false}
 }
-async function save(table,value){
- if(busy)return
- busy=root.inert=true
- pending++
+async function uploadBank(table,value){
  const n=rev[table]
- try{
   const {iv,data}=await seal(value)
   const body={revision:n+1,payload:pack(iv)+'.'+pack(data)}
   const rows=await database('&select=revision'+(n?'&revision=eq.'+n:''),n?'PATCH':'POST',body,table)
   if(!rows.length)throw Error('Another device saved changes. Refresh with PA.')
   rev[table]++
+}
+async function save(table,value){
+ if(busy)return
+ busy=root.inert=true
+ pending++
+ try{
+  await writes
+  await uploadBank(table,value)
   if(table==='bank_settings')settings=value
   else {reports=value;review=[]}
   render()
  }catch(e){
   alert('Bank changes were not saved. '+e.message)
-  if(root.querySelector('#bankpaper input'))render()
  }
  finally{pending--;busy=root.inert=false}
+}
+// Keep the next cell focused while earlier edits finish saving in order.
+function saveDailyReport(g){
+ if(!inlinePending)lastSaved=reports
+ const next={...reports,[date]:g}
+ reports=next
+ pending++
+ inlinePending++
+ writes=writes.then(async()=>{
+  await uploadBank('bank_reports',next)
+  lastSaved=next
+ }).catch(err=>{
+  if(reports===next){
+   reports=lastSaved
+   render()
+   alert('Bank changes were not saved. '+err.message)
+  }
+ }).finally(()=>{inlinePending--;pending--})
 }
 const ordered=list=>list.filter(x=>x.active).sort((a,b)=>a.seq-b.seq)
 function snapshot(s,d){
@@ -67,6 +99,32 @@ function snapshot(s,d){
 }
 const report=()=>structuredClone(reports[date]||snapshot(settings,date))
 const rows=g=>g.flatMap(c=>c.rows)
+function carryForward(){
+ if(reports[date])return
+ const earlier=Object.keys(reports).filter(d=>d<date).sort().reverse()
+ if(!earlier.length)return
+ const groups=snapshot(settings,date)
+ // Match stable account IDs, even after a rename, reorder or inactive period.
+ const remaining=new Map(rows(groups).map(a=>[a.id,a]))
+ let copied=false
+ for(const d of earlier){
+  for(const old of rows(reports[d])){
+   const account=remaining.get(old.id)
+   if(!account)continue
+   if(account.available==null&&old.available!=null){
+    account.available=old.available
+    copied=true
+   }
+   if(account.rate!=null&&account.current==null&&old.current!=null){
+    account.current=old.current
+    copied=true
+   }
+   if(!missing(account))remaining.delete(account.id)
+  }
+  if(!remaining.size)break
+ }
+ if(copied)saveDailyReport(groups)
+}
 function cents(raw){
  const s=String(raw).trim()
  if(!s)return null
@@ -138,8 +196,12 @@ function edit(k,id){
  }
  form.elements.name.focus()
 }
+function progress(g){
+ const all=rows(g),left=all.filter(missing).length
+ return '<strong>'+all.length+' registered</strong> '+(all.length-left)+' updated · '+left+' pending · '+review.length+' to verify'
+}
 function render(){
- const g=report(),all=rows(g),left=all.filter(missing).length
+ const g=report()
  const list=g.filter(c=>!filter||filter===c.id)
  const nav=line(titles.map((t,i)=>button('tab',t,i).replace('<button','<button aria-pressed="'+(i===tab)+'"')).join(''))
  if(tab===1){root.innerHTML=nav+config();return}
@@ -149,21 +211,22 @@ function render(){
  '<label>Company<select name="filter"><option value="">All companies</option>'+options(companies,filter)+'</select></label><label>Saved reports<select name="history"><option value="">Choose date ('+history.length+')</option>'+options(history.map(id=>({id,name:day(id)})),reports[date]?date:'')+'</select></label>':'')+
  ['Print','Export PDF','Export Excel','Share to WhatsApp'].map((t,i)=>button('export',t,i)).join(''))+
  '<div id="bankdrop"><label>Choose screenshots <input type="file" accept="image/*" multiple></label> Drop images or paste with Ctrl + V · Processed on this device <output></output></div>'+
- line('<strong>'+all.length+' registered</strong>'+ (all.length-left)+' updated · '+left+' pending · '+review.length+' to verify')+
+ '<div class="bankline" id="bankProgress">'+progress(g)+'</div>'+
  (review.length?'<form id="verify"><b>Check against the screenshot before confirming. Blank amounts keep existing values.</b>'+
  review.map((r,i)=>'<div class="candidate">'+html(r.source)+' · '+html(r.bank)+' '+html(r.ref)+
  (r.date&&r.date!==date?' <strong>Warning — screenshot dated '+day(r.date)+' differs from '+day(date)+'</strong>':'')+
  line('<select aria-label="Account"><option value="">Select account or skip</option>'+options(g.flatMap(c=>c.rows.map(a=>({id:a.id,name:c.short+' · '+a.name+(a.rate==null?' (non-OD)':'')}))),r.id)+'</select>'+
  field('current','Current',r.current??'')+field('available','Available',r.available??'')+button('skip','Skip',i))+'</div>').join('')+
  '<button>Confirm balances</button>'+button('discard','Discard')+'</form>':'')+
- '<section id="bankpaper"><h2>Group Bank Balance <span>'+day(date)+'</span></h2><div><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
- list.map(c=>c.rows.map((a,i)=>'<tr>'+cells(c,a).map((v,j)=>{
+ '<section id="bankpaper"><div style="width:'+(paperWidth+2)+'px;--title:'+titleHeight+'px;--header:'+headerHeight+'px;--row:'+rowHeight+'px"><table><colgroup>'+widths.map(w=>'<col style="width:'+w+'px">').join('')+'</colgroup><thead><tr class="paperTitle"><th colspan="6">Group Bank Balance</th><th colspan="3">'+day(date)+'</th></tr><tr>'+heads.map((h,j)=>'<th style="text-align:'+alignment(j,h,true)+'"'+(j?'':' aria-label="Company"')+'>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+ list.map(c=>c.rows.map((a,i)=>'<tr'+(i?'':' class="companyStart"')+'>'+cells(c,a).map((v,j)=>{
  const merged=j===0||j===7
  if(merged&&i)return ''
- return '<td '+(merged?'rowspan="'+c.rows.length+'" class="sum"':'')+'>'+
- ((j===5&&a.rate!=null)||j===6?button(j===5?'current':'available',v,a.id).replace('<button','<button class="'+(v==='Pending'?'pending':'')+'"'):html(v))+'</td>'
+ const editable=(j===5&&a.rate!=null)||j===6
+ return '<td style="text-align:'+alignment(j,v)+'" data-col="'+j+'" '+(merged?'rowspan="'+c.rows.length+'" class="sum"':'')+
+ (editable?' tabindex="0" role="button" aria-label="Edit '+html(a.name+' '+heads[j]+' '+v)+'" data-do="'+(j===5?'current':'available')+'" data-id="'+html(a.id)+'"':'')+'>'+html(v)+'</td>'
  }).join('')+'</tr>').join('')).join('')+
- '</tbody><tfoot><tr><td colspan="7">Group Available Balance'+(filter?' (filtered)':'')+'</td><td colspan="2">'+(list.length?total(rows(list)):'No accounts')+'</td></tr></tfoot></table></div></section>'
+ '</tbody></table></div></section>'
  if(review.length)byId('verify').onsubmit=confirmReview
 }
 const writeReport=g=>save('bank_reports',{...reports,[date]:g})
@@ -188,9 +251,12 @@ function confirmReview(e){
  writeReport(g)
  }catch(err){alert(err.message)}
 }
+root.onkeydown=e=>{
+ if(e.target.matches('td[data-do]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
+}
 root.onclick=e=>{
  const b=e.target.closest('[data-do]')
- if(!b||busy)return
+ if(!b||busy||e.target.matches('input'))return
  const {do:action,id}=b.dataset
  if(action==='export'){exportReport(+id).catch(err=>{if(err.name!=='AbortError')alert(err.message)});return}
  if(action==='remove'){b.parentNode.remove();return}
@@ -205,26 +271,45 @@ root.onclick=e=>{
  }
  else if(action==='discard')review=[]
  else if(review.length){alert('Confirm or discard screenshot results first.');return}
- else if(action==='tab'){tab=+id;filter=''}
+ else if(action==='tab'){tab=+id;filter='';if(tab!==1)carryForward()}
  else if(['current','available'].includes(action)){
-  const g=report(),a=rows(g).find(x=>x.id===id)
+  if(b.querySelector('input'))return
+  const g=report(),company=g.find(c=>c.rows.some(x=>x.id===id)),a=company.rows.find(x=>x.id===id)
   const input=document.createElement('input')
   input.value=a[action]==null?'':decimal(a[action])
   input.setAttribute('aria-label',a.name+' '+action)
-  b.replaceWith(input)
-  input.focus();input.select()
+  const original=b.textContent
+  input.autocomplete='off'
   input.onkeydown=ev=>{
-   if(ev.key==='Escape'){input.onblur=null;render()}
-   if(ev.key==='Enter')input.blur()
+   if(ev.isComposing)return
+   if(ev.key==='Escape'){
+    ev.preventDefault()
+    input.onblur=null
+    b.textContent=original
+    b.focus()
+   }else if(ev.key==='Enter'){
+    ev.preventDefault()
+    input.blur()
+   }
   }
   input.onblur=()=>{
-   try{
-    const v=cents(input.value)
-    if(v===a[action])return input.replaceWith(b)
-    a[action]=v
-    writeReport(g)
-   }catch(err){alert(err.message);input.focus()}
+   let v
+   try{v=cents(input.value)}
+   catch(err){alert(err.message);input.focus();input.select();return}
+   b.textContent=original
+   if(v===a[action])return
+   a[action]=v
+   const row=b.parentElement,values=cells(company,a)
+   b.textContent=money(v)
+   b.setAttribute('aria-label','Edit '+a.name+' '+heads[b.dataset.col]+' '+b.textContent)
+   row.querySelector('[data-col="4"]').textContent=values[4]
+   const first=row.parentElement.rows[row.sectionRowIndex-company.rows.indexOf(a)]
+   first.querySelector('[data-col="7"]').textContent=values[7]
+   byId('bankProgress').innerHTML=progress(g)
+   saveDailyReport(g)
   }
+  b.replaceChildren(input)
+  input.focus();input.select()
   return
  }
  render()
@@ -235,7 +320,7 @@ root.onchange=e=>{
  if(!['date','filter','history'].includes(t.name)||t.closest('form'))return
  if(review.length||busy){alert('Finish screenshot review first.');render();return}
  if(t.name==='filter')filter=t.value
- else if(t.value)date=t.value
+ else if(t.value){date=t.value;carryForward()}
  render()
 }
 const banks=[[/maybank|\bmbb\b|malayan banking/i,'MBB'],[/public bank|\bpbb\b|pbeonline/i,'PBB'],[/\brhb\b/i,'RHB'],[/alliance bank|\babb\b/i,'ABB']]
@@ -295,6 +380,8 @@ function parse(text,accounts,source){
 }
 async function recognize(files){
  if(!files.length||busy||!settings||tab===1||root.hidden||root.inert)return
+ root.querySelector('#bankpaper input')?.blur()
+ await writes
  if(review.length){alert('Finish the current review first.');return}
  busy=true
  const out=root.querySelector('output'),url=p=>new URL('vendor/'+p,location.href).href
@@ -331,45 +418,57 @@ document.addEventListener('paste',e=>{
 async function exportReport(mode){
  const groups=report().filter(c=>!filter||c.id===filter)
  if(!groups.length)throw Error('No accounts to export.')
- const widths=[110,130,110,78,145,148,148,191,145]
- const w=widths.reduce((a,b)=>a+b),h=56+34*(2+rows(groups).length)
+ const w=paperWidth,h=titleHeight+headerHeight+rowHeight*rows(groups).length
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
- canvas.width=w*3;canvas.height=h*3;ctx.scale(3,3)
+ canvas.width=(w+2)*4;canvas.height=(h+2)*4;ctx.scale(4,4)
  const sheet=[]
- const navy='#153659',pale='#e4eff8'
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,w+2,h+2);ctx.translate(1,1)
+ ctx.textBaseline='middle'
  function draw(values,style,count=1,index=0){
-  const y=sheet.length?56+(sheet.length-1)*34:0
+  const title=style==='title'
+  const header=style==='header'
+  const y=title?0:header?titleHeight:titleHeight+headerHeight+(sheet.length-2)*rowHeight
   const row=[]
   let x=0
   for(let j=0;j<9;j++){
    const merged=style==='body'&&(j===0||j===7)
-   const span=(style==='title'||style==='footer')?(j===0?7:2):1
+   const span=title?(j===0?6:3):1
    const width=widths.slice(j,j+span).reduce((a,b)=>a+b)
-   const height=merged?34*count:style==='title'?56:34
-   const bold=merged||style!=='body',dark=['title','footer'].includes(style)
-   const bg=dark?navy:bold?pale:'#ffffff',color=dark?'#ffffff':navy
-   const right=j>=3,value=values[j]
+   const height=merged?rowHeight*count:title?titleHeight:header?headerHeight:rowHeight
+   const bold=title||j===0||(header&&j!==8),italic=j===8
+   const value=values[j],align=title?'center':alignment(j,value,header)
    if(merged&&index)row.push(null)
    else{
-    ctx.fillStyle=bg;ctx.fillRect(x,y,width,height)
-    ctx.strokeStyle='#b1c4d5';ctx.strokeRect(x,y,width,height)
-    ctx.font=(bold?'bold ':'')+(style==='title'?22:14)+'px Arial'
-    ctx.textAlign=right?'right':'left';ctx.fillStyle=color
-    ctx.fillText(value,x+(right?width-7:7),y+height/2+5,width-14)
+    ctx.lineWidth=title||j===7?2:1
+    ctx.strokeRect(x,y,width,height)
+    const size=title?(j===0?21:19):j===0?20:15
+    ctx.font=(italic?'italic ':'')+(bold?'bold ':'')+size+'px Calibri, Arial'
+    ctx.textAlign=align;ctx.fillStyle='#000'
+    const inset=align==='right'?6:3
+    const lines=header&&italic?value.split(' '):value.split(' • ')
+    const step=Math.min(20,(height-1)/lines.length)
+    lines.forEach((line,n)=>ctx.fillText(line,x+(align==='center'?width/2:align==='right'?width-inset:inset),y+height/2+1+(n-(lines.length-1)/2)*step,width-2*inset))
     const numeric=style==='body'&&j>=4&&/^[\d,().-]+$/.test(value)
     row.push({value:numeric?(value==='-'?0:cents(value)/100):value,type:numeric?Number:String,
      format:numeric?'#,##0.00;(#,##0.00);"-"':undefined,span,rowSpan:merged?count:1,
-     color,backgroundColor:bg,fontWeight:bold?'bold':'normal',align:right?'right':'left',alignVertical:'center'})
+     fontFamily:'Calibri',fontSize:Math.round(size*.75),borderStyle:title||j===7?'medium':'thin',wrap:header||j===7,
+     fontStyle:italic?'italic':'normal',fontWeight:bold?'bold':'normal',align,alignVertical:'center'})
     for(let k=1;k<span;k++)row.push(null)
    }
    x+=width;j+=span-1
   }
   sheet.push(row)
  }
- draw(['Group Bank Balance',,,,,,,day(date)],'title')
+ draw(['Group Bank Balance',,,,,,day(date)],'title')
  draw(heads,'header')
  for(const c of groups)c.rows.forEach((a,i)=>draw(cells(c,a),'body',c.rows.length,i))
- draw(['Group Available Balance'+(filter?' (filtered)':''),,,,,,,total(rows(groups))],'footer')
+ ctx.lineWidth=2
+ ctx.strokeRect(0,0,w,h)
+ let boundary=titleHeight+headerHeight
+ for(const c of groups){
+  ctx.beginPath();ctx.moveTo(0,boundary);ctx.lineTo(w,boundary);ctx.stroke()
+  boundary+=rowHeight*c.rows.length
+ }
  const name='Group-Bank-Balance-'+date
  if(mode===2)return downloadFile(await writeXlsxFile(sheet,{columns:widths.map(width=>({width:width/6})),orientation:'landscape'}),name+'.xlsx')
  if(mode===1)return downloadFile(pdf(unpack(canvas.toDataURL('image/jpeg',.97).split(',')[1]),canvas.width,canvas.height,true),name+'.pdf')
