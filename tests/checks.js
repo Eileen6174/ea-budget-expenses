@@ -1,0 +1,330 @@
+if(!location.pathname.endsWith('/check.html')||location.protocol!=='file:'||!navigator.userAgent.includes('HeadlessChrome'))throw Error('Run in disposable test browser only')
+// Allow real time for asynchronous crypto while Chrome advances its virtual clock.
+const buffer=new Uint8Array(65536)
+const timer=setInterval(()=>{for(let i=0;i<10;i++)crypto.getRandomValues(buffer)},1);
+(async()=>{
+const log=s=>{document.title=s;parent.document.title=s;if(s!=="testing")clearInterval(timer)}
+window.onerror=m=>log('ERROR '+m)
+window.confirm=()=>true
+window.alert=log
+const click=s=>document.querySelector(s).click()
+const act=a=>click('[data-act="'+a+'"]')
+const assert=(b,t)=>{if(!b)throw Error(t)}
+try{
+ log('testing')
+ let remote
+ window.fetch=async(url,options)=>{
+   const body=JSON.parse(options.body||'null')
+   const result=url.includes('/auth/')?{access_token:'stub',user:{id:'test',email:'test@example.invalid'}}:
+     options.method==='GET'?(remote?[remote]:[]):
+     options.method==='PATCH'&&!url.includes('revision=eq.'+remote.revision)?[]:
+     [remote={...remote,...body}]
+   return {ok:true,json:async()=>result}
+ }
+ async function signIn(){
+   byId('modules').replaceChildren()
+   cloudForm.elements.email.value='test@example.invalid'
+   cloudForm.elements.password.value='cloud-test-123'
+   await cloudForm.onsubmit({preventDefault(){}})
+   assert(cloud,cloudForm.querySelector('output').value)
+ }
+ await signIn()
+ cloud.values.budget.incomes.push({id:'a',description:'Seed',date:month+'-01',amount:50})
+ refreshDashboard()
+ assert(byId('income-list').innerText.includes('Seed'),'online income')
+ click('#add-income')
+ byId('description').value='Wages'
+ byId('amount').value=25
+ byId('entry-form').requestSubmit()
+ click('.edit-income')
+ byId('amount').value=30
+ byId('entry-form').requestSubmit()
+ click('.delete-income')
+ assert(!byId('income-list').innerText.includes('Wages'),'income deletion')
+ click('#add-expense')
+ byId('description').value='Bus'
+ byId('amount').value=12
+ byId('manual-date').value=display(month+'-01')
+ byId('entry-form').requestSubmit()
+ click('.pay-one')
+ byId('payment-form').requestSubmit()
+ click('#paid-tab')
+ assert(byId('expense-rows').innerText.includes('Bus'),'payment')
+ click('.correct-payment')
+ document.querySelector('.payment-amount').value=8
+ byId('payment-form').requestSubmit()
+ click('#unpaid-tab')
+ click('.edit-expense')
+ byId('description').value='Fare'
+ byId('entry-form').requestSubmit()
+ click('.pay-one')
+ byId('payment-form').requestSubmit()
+ click('#paid-tab')
+ assert(byId('expense-rows').innerText.includes('Fare'),'correct and repay')
+ click('#modules button:nth-child(2)')
+ const tab=i=>click('#church nav button:nth-child('+i+')')
+ tab(2)
+ for(const n of ['Abby','Bill','Cara','Doug']){
+  act('member')
+  const form=byId('editor').firstChild
+  form.elements.name.value=n
+  assert(form.elements.Sunset.value==='Available','registration default')
+  form.elements.always.checked=n==='Cara'
+  if(n==='Bill')for(const select of form.querySelectorAll('select'))select.value='Unavailable'
+  if(n==='Abby'){
+    act('range')
+    form.elements.from.value='01-12-2026'
+    form.elements.to.value='31-12-2026'
+  }
+  form.requestSubmit()
+ }
+ tab(3)
+ act('mass')
+ const form=byId('editor').firstChild
+ form.elements.name.value='Christmas'
+ form.elements.date.value='25-12-2026'
+ form.requestSubmit()
+ month='2026-12'
+ tab(1)
+ act('review')
+ const review=byId('editor').firstChild
+ assert(review.innerText.includes('Bill'),'excluded profile')
+ review.querySelector('input').checked=true
+ review.requestSubmit()
+ act('generate')
+ const sheet=byId('sheet')
+ assert(sheet.querySelector('.sheet-group th[colspan="2"]').innerText==='MISA MINGGU','Sunday header')
+ assert(sheet.querySelector('.sheet-dates td[colspan="2"]').innerText==='06.12.2026','Sunday date')
+ assert(scheduleDate('2027-01-02')==='02.01.2027','day first')
+ assert(sheet.scrollWidth<=sheet.clientWidth,'compact width')
+ assert(sheet.querySelector('table').rows[1].cells.length===3,'three columns')
+ const firstName=sheet.querySelector('.name')
+ const actualName=firstName.textContent
+ firstName.textContent='Alexandra Christine Delacruz '+ 'W'.repeat(30)
+ assert(firstName.scrollWidth<=firstName.clientWidth&&sheet.scrollWidth<=sheet.clientWidth,'long name wrapping')
+ assert(getComputedStyle(firstName).textTransform==='uppercase','uppercase names')
+ firstName.textContent=actualName
+ const dates=sheet.querySelector('.sheet-dates td')
+ assert(getComputedStyle(dates).backgroundColor==='rgb(220, 233, 245)','date color')
+ const gap=sheet.querySelectorAll('tbody')
+ assert(gap[1].querySelector('td').getBoundingClientRect().top>gap[0].getBoundingClientRect().bottom,'weekend gap')
+ assert(document.querySelectorAll('#sheet .name').length===13,'automatic allocation')
+ assert(!byId('sheet').innerText.includes('ABBY'),'absence')
+ const names=()=>Array.from(document.querySelectorAll('#sheet .name'),b=>b.textContent)
+ const original=names()
+ const summary=()=>byId('church').querySelector('.panel>.scroller').innerText
+ const totals=summary()
+ click('#sheet .name')
+ const choices=byId('replacement')
+ assert(choices.options[0].text.includes(' · ')&&choices.options[choices.length-1].text.includes('Abby'),'replacement ordering')
+ choices.selectedIndex=choices.length-1
+ let warned=false
+ window.confirm=()=>{warned=true;return false}
+ act('change')
+ assert(warned&&names()[0]===original[0],'cancel override')
+ window.confirm=()=>true
+ act('change')
+ assert(names()[0]==='Abby'&&summary()!==totals&&names().slice(1).join()===original.slice(1).join(),'single override')
+ act('generate')
+ act('assign')
+ act('lock')
+ act('generate')
+ assert(byId('sheet').querySelector('.locked'),'lock')
+ act('assign')
+ assert(byId('replacement'),'direct edit while locked')
+ act('lock')
+ act('assign')
+ act('swap')
+ act('assign')
+ act('add')
+ act('assign')
+ act('remove')
+ assert(!/Draft|Finalise|Reopen/.test(byId('church').innerText),'simple workflow')
+ const savedNames=names().join()
+ await byId('refreshPage').onclick()
+ assert(!byId('church').hidden&&names().join()===savedNames&&cloudForm.hidden,'PA keeps online month')
+ window.confirm=()=>false
+ act('generate')
+ assert(names().join()===savedNames,'regeneration cancelled')
+ window.confirm=()=>true
+ for(const period of ['2027-01','2026-12']){
+   byId('period').value=period
+   byId('period').dispatchEvent(new Event('change',{bubbles:true}))
+ }
+ assert(names().join()===savedNames,'preserve month')
+ assert(document.documentElement.scrollWidth<=innerWidth,'schedule overflow')
+ tab(4)
+ act('view')
+ await queue
+ const read=async s=>{const [iv,data]=remote.payload.split('.').map(unpack);return (await openRecord({iv,data}))[s]}
+ assert((await read('budget')).expenses[0].paid===12,'paid')
+ const plan=(await read('schedules'))[month]
+ assert(plan.slots.length===13&&!plan.final,'saved')
+ let blob,downloads=0
+ const realURL=URL.createObjectURL
+ URL.createObjectURL=b=>{blob=b;return 'blob:mock'}
+ HTMLAnchorElement.prototype.click=function(){downloads++;assert(this.href.startsWith('blob:'),'export')}
+ act('pdf')
+ const raw=await blob.text()
+ assert(raw.startsWith('%PDF')&&raw.endsWith('%%EOF')&&blob.size>20000,'pdf')
+  const offset=Number(raw.split('startxref')[1].split('%%')[0])
+ assert(await blob.slice(offset,offset+4).text()==='xref','PDF offset')
+ let shared
+ const mockShare=(canShare,share)=>Object.defineProperties(navigator,{
+   canShare:{configurable:true,value:canShare},share:{configurable:true,value:share}
+ })
+ mockShare(({files})=>files[0].type==='image/png',({files})=>{shared=files[0]})
+ act('share')
+ assert(shared instanceof File&&shared.name==='Jadual-2026-12.png'&&downloads===1,'native file share')
+ const bitmap=await createImageBitmap(shared)
+ assert(bitmap.width===1754&&bitmap.height>500,'PNG dimensions')
+ mockShare(()=>true,()=>Promise.reject(new DOMException('Cancelled','AbortError')))
+ act('share')
+ await Promise.resolve()
+ assert(!document.querySelector('dialog[open]')&&downloads===1,'share cancellation')
+ mockShare(()=>false,()=>{throw Error('should not share')})
+ act('share')
+ assert(downloads===1,'no automatic download')
+ click('dialog[open] [value=download]')
+ assert(downloads===2&&blob.type==='image/png','optional PNG')
+ let printed=false
+ window.print=()=>{printed=byId('printout').naturalHeight}
+ act('print')
+ while(!printed)await new Promise(resolve=>setTimeout(resolve,10))
+ assert(printed<2480,'compact print')
+ assert(plan.versions.length===2,'archives')
+ tab(4)
+ mockShare(()=>true,({files})=>{shared=files[0]})
+ shared=null
+ act('share')
+ assert(shared?.name==='Jadual-2026-12.png','history share')
+ act('versions')
+ act('close')
+ const before=JSON.stringify(plan)
+ tab(2)
+ act('toggle')
+ act('delete')
+ await queue
+ assert(JSON.stringify((await read('schedules'))[month])===before,'historical snapshot')
+ const s=defaults()[0]
+ const m={id:'1',name:'One',avail:{Sunset:'Preferred'},away:[],active:true}
+ const n={...m,id:'2',name:'Two',avail:{Sunset:'Available'}}
+ const test={members:[n,m],sessions:[s],schedules:{}}
+ const first=generate('2026-12',test)
+ assert(first.slots[0].people[0].id==='1'&&count(first,'1')===2,'fair rotation')
+ test.schedules['2026-11']={slots:[{date:'2026-11-28',people:[m],sid:s.id}]}
+ assert(generate('2026-12',test).slots[0].people[0].id==='2','history rotation')
+ m.active=false
+ n.avail.Sunset='Unavailable'
+ assert(!generate('2026-12',test).slots[0].people.length,'insufficient')
+ const team=Array.from({length:6},(_,i)=>({...m,id:String(i),active:true,always:true,avail:{}}))
+ const full={sessions:defaults(),members:team,schedules:{}}
+ const regular=generate('2026-12',full)
+ for(const member of team){
+   const jobs=regular.slots.filter(x=>x.people.some(p=>p.id===member.id))
+   assert(jobs.length===2&&jobs[0].sid!==jobs[1].sid,'balanced sessions')
+   assert(Date.parse(week(jobs[1].date))-Date.parse(week(jobs[0].date))>=120960000,'weekend break')
+ }
+ full.sessions[0].min=2
+ const double=generate('2026-12',full)
+ assert(double.slots.filter(x=>x.sid==='Sunset').every(x=>new Set(x.people.map(p=>p.id)).size===2),'two required')
+ full.members=team.slice(0,1)
+ const short=generate('2026-12',full)
+ assert(short.slots.every(x=>x.people.length===1),'shortage never duplicates')
+ startChurch({...full,schedules:{[month]:short}})
+ tab(1)
+ assert(byId('sheet').innerText.includes('No Available Member'),'shortage warning')
+ const savedKey=key
+ key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['decrypt'])
+ let blocked=false
+ try{await read('budget')}catch{blocked=true}
+ assert(blocked,'isolation')
+ key=savedKey
+ assert(document.documentElement.scrollWidth<=innerWidth,'overflow')
+ cloud.values.budget.incomes[0].amount=999
+ persist({budget:cloud.values.budget})
+ await queue
+ await signIn()
+ assert(cloud.values.budget.incomes[0].amount===999&&cloud.values.schedules[month],'online reload')
+ cloud.values.budget.incomes[0].amount=0
+ await byId('refreshPage').onclick()
+ assert(cloud.values.budget.incomes[0].amount===999&&cloudForm.hidden&&!byId('logout').hidden,'PA stays online')
+ remote.revision++
+ syncCloud()
+ await queue.catch(()=>{})
+ assert(cloud.failed,'remote conflict')
+ const tables={}
+ window.fetch=async(url,options)=>{
+   const table=url.split('?')[0].split('/').pop()
+   if(options.method!=='GET')tables[table]=JSON.parse(options.body)
+   return {ok:true,json:async()=>tables[table]?[tables[table]]:[]}
+ }
+ await Bank.start()
+ click('#modules button:last-child')
+ const q=s=>document.querySelector('#bank '+s)
+ const waitSave=async()=>{while(pending)await new Promise(r=>setTimeout(r,5))}
+ const accounts=Bank.seed().accounts
+ const sample='Maybank\nAccount 2653\nCurrent Balance (509,957.53)\nAvailable Balance 40,042.47\nLedger Balance 80.00'
+ const [match]=Bank.parse(sample,accounts)
+ assert(match.id==='a1'&&match.current==='-509957.53'&&match.available==='40042.47','sample '+JSON.stringify(match))
+ assert(!Bank.parse(sample,[...accounts,accounts[1]])[0].id,'duplicate alias')
+ const [rhb]=Bank.parse('RHB\n03 January 2026\nAccount 123-456-7890\nCurrent Balance\n-21.00\nAvailable Balance RM 15.23',[{...accounts[4],number:'1234567890'}])
+ assert(rhb.id==='a4'&&rhb.date==='2026-01-03'&&rhb.current==='-21.00'&&rhb.available==='15.23','full number '+JSON.stringify(rhb))
+ const terms=Bank.seed()
+ terms.accounts[1].terms.push({from:'2026-07-01',rate:610,pay:500})
+ assert(Bank.snapshot(terms,'2026-06-30')[0].rows[1].rate===540&&Bank.snapshot(terms,'2026-07-01')[0].rows[1].pay===500,'effective dates')
+ assert(Bank.parse('Public Bank\n2422\nCredit Limit 250.00\nLedger Balance 120.00',accounts)[0].available==null,'ignore unrelated amounts')
+ assert(Bank.parse('Alliance Bank\nCurrent Balance Available Balance\n1151 -123.45 200.00\n0344 10.00 30.00',accounts)[1].available==='30.00','multi')
+ const g=Bank.snapshot(Bank.seed(),'2026-01-01')
+ assert(Bank.cells(g[0],g[0].rows[0])[4]==='Nil','non OD')
+ assert(Bank.total([{rate:null,available:10},{rate:null,available:20}])==='0.30','exact')
+ const editBal=async(key,v)=>{
+   q('[data-do='+key+'][data-id=a1]').click()
+   const input=q('#bankpaper input')
+   input.value=v;input.blur();await waitSave()
+ }
+ await editBal('available','40042.47')
+ await editBal('current','-509957.53')
+ assert(q('table').innerText.includes('550,000.00')&&q('tfoot').innerText.includes('Incomplete'),'OD')
+ const changeDate=d=>{const t=q('[name=date]');t.value=d;t.dispatchEvent(new Event('change',{bubbles:true}))}
+ const oldDate=q('[name=date]').value
+ changeDate('2020-01-02')
+ assert(!q('table').innerText.includes('550,000.00'),'fresh')
+ click('#bank [data-do=tab][data-id="1"]')
+ q('[data-do=accounts][data-id=a1]').click()
+ q('[name=rate]').value='9.10'
+ q('form').requestSubmit()
+ await waitSave()
+ q('[data-do=tab][data-id="2"]').click()
+ assert(q('table').innerText.includes('9.10%'),'settings')
+ changeDate(oldDate)
+ await Bank.refresh()
+ assert(!q('table').innerText.includes('9.10%')&&q('table').innerText.includes('550,000.00'),'snapshot')
+ assert(!tables.bank_reports.payload.includes('MBB'),'encrypted')
+ await Bank.exportReport(1)
+ assert((await blob.text()).includes('842 595'),'pdf landscape')
+ await Bank.exportReport(2)
+ assert((await blob.slice(0,2).text())==='PK','xlsx')
+ await Bank.exportReport(3)
+ assert(shared.name.startsWith('Group-Bank')&&(await createImageBitmap(shared)).width>3000,'png')
+ printed=false
+ await Bank.exportReport(0)
+ assert(printed,'print')
+ assert(document.documentElement.scrollWidth<=innerWidth,'bank overflow')
+ URL.createObjectURL=realURL
+ const cv=document.createElement('canvas'),ctx=cv.getContext('2d')
+ cv.width=1000;cv.height=400
+ ctx.fillStyle='white';ctx.fillRect(0,0,1000,400)
+ ctx.fillStyle='black';ctx.font='36px Arial'
+ sample.replace('2653','7613').split('\n').forEach((s,i)=>ctx.fillText(s,40,60+i*65))
+ const file=new File([await new Promise(r=>cv.toBlob(r))],'bank.png',{type:'image/png'})
+ window.alert=m=>{throw Error(m)}
+ await Bank.recognize([file])
+ assert(q('.candidate select')?.value==='a2'&&q('[name=current]').value==='-509957.53'&&q('[name=available]').value==='40042.47','ocr '+q('#verify')?.innerHTML)
+ q('#verify').requestSubmit()
+ await waitSave()
+ assert(q('[data-do=available][data-id=a2]').textContent==='40,042.47','confirm')
+ 
+ log('PASS '+blob.size+' width '+innerWidth)
+}catch(err){log('FAIL '+err+' '+err.stack)}
+})()

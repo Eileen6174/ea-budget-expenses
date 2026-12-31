@@ -1,0 +1,25 @@
+#bank{max-width:1400px;margin:auto;padding:18px;color:#153659;font:14px system-ui;min-width:0}
+#bank .bankline{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+#bank :is(button,input,select){font:inherit;color:inherit;border:1px solid #bacddd;background:white;border-radius:7px;padding:9px;max-width:100%;width:auto}
+#bank label{display:grid;gap:4px;max-width:100%}
+#bank button{cursor:pointer;font-weight:600}
+#bank button:is(:hover,[aria-pressed=true]),#bank form button:not([type]){background:#195694;color:white}
+#bankdrop,#bank form{background:#f3f8fc;border:1px dashed #7197b7;border-radius:10px;padding:14px}
+#bankdrop label{display:inline-flex;align-items:center;flex-wrap:wrap;margin-right:10px}
+#bankpaper{background:white;border:1px solid #bbcede;margin:16px 0}
+#bankpaper h2{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:0;background:#153659;color:white;padding:15px;font-size:clamp(16px,3vw,22px)}
+#bankpaper span{font-size:15px}
+#bankpaper>div{overflow:auto}
+#bankpaper table{display:table;border-collapse:collapse;width:100%;min-width:980px;font:13px system-ui;font-variant-numeric:tabular-nums}
+#bankpaper thead{display:table-header-group}
+#bankpaper tbody{display:table-row-group}
+#bankpaper tr{display:table-row}
+#bankpaper :is(th,td){display:table-cell;vertical-align:middle;text-align:right;padding:7px;border:1px solid #c5d4e0;white-space:nowrap;font-size:13px;color:#153659}
+#bankpaper td:before{display:none}
+#bankpaper :is(th,.sum,tfoot td){background:#e4eff8;font-weight:700}
+#bankpaper :is(th,td):nth-last-child(n+8),#bankpaper td[rowspan]:first-child{text-align:left}
+#bankpaper button{padding:2px;border:0;background:transparent;color:inherit}
+#bankpaper input{width:125px;text-align:right}
+#bankpaper button.pending,#verify strong{color:#914b00;background:#fff1cf}
+#bankpaper button:hover{text-decoration:underline}
+@media(max-width:650px){#modules{grid-template-columns:repeat(3,1fr)}#bank{padding:7px}#bank .bankline{gap:5px}#bank button{padding:7px;font-size:12px}}

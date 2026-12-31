@@ -412,10 +412,10 @@ async function shareSchedule(canvas,k){
   document.body.append(dialog)
   dialog.showModal()
 }
-function pdf(jpeg,W,H){
-  const size=[595,842]
-  const scale=Math.min(560/W,806/H)
-  const draw='q '+W*scale+' 0 0 '+H*scale+' '+(595-W*scale)/2+' '+(824-H*scale)+' cm /Pic Do Q\n'
+function pdf(jpeg,W,H,landscape=false){
+  const size=landscape?[842,595]:[595,842]
+  const scale=Math.min((size[0]-35)/W,(size[1]-36)/H)
+  const draw='q '+W*scale+' 0 0 '+H*scale+' '+(size[0]-W*scale)/2+' '+(size[1]-18-H*scale)+' cm /Pic Do Q\n'
   const parts=['%PDF-1.4\n'], offsets=[]
   function object(...body){
     offsets.push(new Blob(parts).size)

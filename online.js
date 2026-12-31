@@ -22,13 +22,13 @@ async function api(path,method='GET',body,token){
   if(!response.ok)throw Error(data.msg||data.error_description||data.message||'Online request failed.')
   return data
 }
-async function database(query,method,body){
+async function database(query,method,body,table='personal_apps_v1'){
   if(session.expires_at<Date.now()/1000+90){
     refreshing??=api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:session.refresh_token})
       .then(s=>session=s).finally(()=>refreshing=null)
     await refreshing
   }
-  return api('/rest/v1/personal_apps_v1?owner_id=eq.'+session.user.id+query,method,body,session.access_token)
+  return api('/rest/v1/'+table+'?owner_id=eq.'+session.user.id+query,method,body,session.access_token)
 }
 async function upload(values){
   const encrypted=await seal(values)
@@ -63,14 +63,14 @@ async function checkCloud(){
     if(byId("refreshPage").disabled||current!==cloud.rev||pending||cloud.failed)return
     if(row?.revision!==current){
       statusText('Updated on another device. Tap PA to refresh.')
-      byId('modules').inert=byId('budget').inert=byId('church').inert=true
+      byId('modules').inert=byId('budget').inert=byId('church').inert=byId('bank').inert=true
       for(const d of document.querySelectorAll('dialog[open]'))d.close()
     }else statusText('Synced · '+session.user.email)
   }catch{if(!pending&&!cloud.failed)statusText('Cannot check online changes. Check your connection.')}
 }
 byId('retrySync').onclick=syncCloud
-byId('useLocal').onclick=()=>{cloudForm.hidden=true;login.hidden=false}
-byId('useOnline').onclick=()=>{login.hidden=true;cloudForm.hidden=false}
+
+
 cloudForm.onsubmit=async e=>{
   e.preventDefault()
   if(cloudForm.inert)return
@@ -94,19 +94,9 @@ cloudForm.onsubmit=async e=>{
       const [iv,data]=row.payload.split('.').map(unpack)
       try{values=await openRecord({iv,data})}catch{throw Error('Cannot unlock your encrypted online data.')}
     }
-    let importing=false
-    if(f.has('import')){
-      if(values.members.length||values.budget.incomes.length||values.budget.expenses.length||Object.keys(values.schedules).length||JSON.stringify(values.sessions)!==JSON.stringify(defaults()))
-        throw Error('Online account already has data. Uncheck import to sign in. No records changed.')
-      const local=f.get('local').trim().toLowerCase()
-      if(!local||!f.get('localPassword'))throw Error('Enter your existing local profile name and password.')
-      values=await localValues(local,f.get('localPassword'),false)
-      if(!confirm('Copy budget, members and schedules from '+local+' to '+email+'? The local copy stays separate.'))throw Error('Import cancelled.')
-      importing=true
-    }
     key=await profileKey(password,unpack(salt))
     cloud={values,rev:row?.revision||0,salt}
-    if(importing)await upload(values)
+    if(!row)await upload(values)
     launch(values)
     cloudForm.reset()
     cloudForm.hidden=true
