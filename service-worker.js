@@ -1,5 +1,5 @@
-const CACHE = "ea-budget-expenses-v21";
-const ASSETS = ["./bank.js?v=21","./bank.css?v=21","./vendor/tesseract.min.js","./vendor/write-excel-file.min.js","./vendor/worker.min.js","./vendor/tesseract-core-lstm.wasm.js","./vendor/eng.traineddata.gz","./", "./online.js?v=17", "./profiles.js?v=17", "./church.js?v=17", "./rotation.js?v=15", "./personal.css?v=14", "./index.html", "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
+const CACHE = "ea-budget-expenses-v22";
+const ASSETS = ["./work-data.js?v=1","./work.js?v=1","./work.css?v=1","./bank.js?v=21","./bank.css?v=21","./vendor/tesseract.min.js","./vendor/write-excel-file.min.js","./vendor/worker.min.js","./vendor/tesseract-core-lstm.wasm.js","./vendor/eng.traineddata.gz","./", "./online.js?v=18", "./profiles.js?v=18", "./church.js?v=17", "./rotation.js?v=15", "./personal.css?v=14", "./index.html", "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));

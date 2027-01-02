@@ -260,7 +260,7 @@ try{
    return {ok:true,json:async()=>tables[table]?[tables[table]]:[]}
  }
  await Bank.start()
- click('#modules button:last-child')
+ click('#modules button:nth-child(3)')
  const q=s=>document.querySelector('#bank '+s)
  const waitSave=async()=>{while(pending)await new Promise(r=>setTimeout(r,5))}
  const accounts=Bank.seed().accounts
@@ -513,6 +513,75 @@ try{
  
  if(window.testImage)await testMaybank()
  if(window.rhbImage)await testReflex()
+ let snapshot={revision:0}
+ window.fetch=async(url,options)=>{
+  const {expected,records}=JSON.parse(options.body)
+  if(records){
+   assert(expected===snapshot.revision,'schedule revision')
+   snapshot={...records,revision:expected+1}
+  }
+  return {ok:true,json:async()=>snapshot}
+ }
+ const w=s=>document.querySelector('#work '+s)
+ const workClick=async a=>{w('[data-action="'+a+'"]').click();await waitSave()}
+ const selectMonth=async m=>{
+  const input=w('[name=month]')
+  input.value=m
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+  await waitSave()
+ }
+ click('#modules button:nth-child(4)')
+ await waitSave()
+ await selectMonth('2027-01')
+ assert(w('.wgrid').querySelectorAll('button').length===38,'January tasks')
+ assert(!snapshot.tasks.includes('Submit Payroll'),'encrypted schedule')
+ assert(w('.wsheet').scrollWidth<=innerWidth,'work width')
+ const payroll=()=>Array.from(w('.wgrid').querySelectorAll('button')).find(b=>b.textContent.includes('Submit Payroll'))
+ payroll().click()
+ w('[name=done]').checked=true
+ w('form').requestSubmit()
+ await waitSave()
+ await Work.refresh()
+ assert(payroll().textContent.includes('✓'),'saved completion')
+ await selectMonth('2027-04')
+ assert(!payroll().textContent.includes('✓')&&payroll().parentNode.firstChild.textContent==='3','Sunday payroll')
+ click('#work nav button:last-child')
+ await workClick('new')
+ w('[name=name]').value='Test holiday'
+ w('[name=date]').value='2027-04-02'
+ w('[name=end]').value='2027-04-03'
+ w('[name=off]').checked=true
+ w('[name=art]').value='Easter'
+ w('form').requestSubmit()
+ await waitSave()
+ click('#work nav button')
+ assert(w('.wspark')&&payroll().parentNode.firstChild.textContent==='1','holiday chain')
+ let exported
+ downloadFile=file=>exported=file
+ window.print=()=>printed=byId('printout').querySelector('canvas').width
+ await workClick('pdf')
+ await workClick('print')
+ assert(exported.size>10000&&printed===3480,'work export')
+ await selectMonth('2027-01')
+ assert(payroll().textContent.includes('✓'),'history')
+ window.print=()=>printed=byId('printout').children.length
+ await workClick('print')
+ assert(printed===1,'January fits one page')
+ click('#work nav button:nth-child(2)')
+ await workClick('new')
+ w('[name=name]').value='Annual check'
+ w('[name=freq]').value='Yearly'
+ w('[name=day]').value=12
+ w('[name=pics]').checked=true
+ w('form').querySelectorAll('[name=pics]')[1].checked=true
+ w('form').requestSubmit()
+ await waitSave()
+ click('#work nav button')
+ assert(w('.wgrid').textContent.includes('Annual check (EA, MM)'),'multiple PICs')
+ const view=w('[name=view]')
+ view.value='1'
+ view.dispatchEvent(new Event('change',{bubbles:true}))
+ assert(w('.wlist')&&w('.wlist').scrollWidth<=innerWidth,'daily list')
  log('PASS '+blob.size+' width '+innerWidth)
 }catch(err){log('FAIL '+err+' '+err.stack)}
 })()

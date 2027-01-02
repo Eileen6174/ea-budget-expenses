@@ -63,7 +63,7 @@ async function checkCloud(){
     if(byId("refreshPage").disabled||current!==cloud.rev||pending||cloud.failed)return
     if(row?.revision!==current){
       statusText('Updated on another device. Tap PA to refresh.')
-      byId('modules').inert=byId('budget').inert=byId('church').inert=byId('bank').inert=true
+      byId('modules').inert=byId('budget').inert=byId('church').inert=byId('bank').inert=byId('work').inert=true
       for(const d of document.querySelectorAll('dialog[open]'))d.close()
     }else statusText('Synced · '+session.user.email)
   }catch{if(!pending&&!cloud.failed)statusText('Cannot check online changes. Check your connection.')}

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $work = Join-Path $env:TEMP ("personal-apps-tests-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
-foreach ($file in 'bank.js','bank.css','church.js','online.js','profiles.js','personal.css','rotation.js','tests/checks.js') {
+foreach ($file in 'work.js','work-data.js','work.css','bank.js','bank.css','church.js','online.js','profiles.js','personal.css','rotation.js','tests/checks.js') {
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination $work
 }
 Copy-Item (Join-Path $root vendor) $work -Recurse

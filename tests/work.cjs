@@ -1,0 +1,37 @@
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const vm=require('node:vm')
+const source=file=>fs.readFileSync(file,'utf8')
+const context={crypto,byId:()=>({}),assert}
+vm.runInNewContext(source('work-data.js')+'\n'+source('work.js').split('return {start,refresh:')[0]+`
+db=seed()
+assert.equal(db.tasks.length,31)
+const rule={active:true,from:'2027-01-01',day:31,freq:'Monthly'}
+assert(matches(rule,'2027-02-28'))
+assert(matches(rule,'2028-02-29'))
+assert(!matches(rule,'2028-02-28'))
+assert(matches({...rule,freq:'Yearly',month:2},'2028-02-29'))
+assert(!matches({...rule,freq:'Yearly',month:2},'2028-03-31'))
+assert(matches({...rule,freq:'Once'},'2027-01-01'))
+assert(!matches({...rule,freq:'Once'},'2028-01-01'))
+assert.equal(themes.length,13)
+db.holidays.push({date:'2027-05-01',yearly:true,off:true})
+assert.equal(adjusted('2027-05-02',-1),'2027-04-30')
+assert.equal(adjusted('2027-05-01',1),'2027-05-03')
+assert(off('2028-05-01'))
+ym='2027-04'
+generate(ym)
+const n=monthly().length
+generate(ym)
+assert.equal(monthly().length,n)
+assert(monthly().some(o=>o.source==='2027-05-01'))
+const t=db.tasks.find(t=>t.name==='Submit Payroll')
+const r=db.rules.find(r=>r.id===t.id)
+generate('2027-03')
+const id=uid()
+revise(r,{...t,id},{...r,id,from:'2027-04-01',day:5})
+generate(ym)
+assert.equal(monthly().find(o=>o.name===t.name).date,'2027-04-05')
+ym='2027-03'
+assert.equal(monthly().find(o=>o.name===t.name).date,'2027-03-04')
+})()`,context)

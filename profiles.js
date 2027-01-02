@@ -18,7 +18,7 @@ async function profileKey(password,salt){
 }
 async function refreshValues(values){
   const button=byId('refreshPage')
-  const panels=['modules','budget','church','bank'].map(byId)
+  const panels=['modules','budget','church','bank','work'].map(byId)
   const previous=panels.map(panel=>panel.inert)
   button.disabled=true
   button.textContent='…'
@@ -42,7 +42,7 @@ async function refreshValues(values){
       Object.assign(values.budget,fresh.budget)
       for(const name of ['members','sessions','schedules'])values[name]=fresh[name]
     }
-    refreshDashboard(); await Bank.refresh()
+    refreshDashboard(); await Bank.refresh(); await Work.refresh()
     if(!byId('church').hidden)startChurch(values)
     panels.forEach(panel=>panel.inert=false)
     const notice=byId('toast')
@@ -60,7 +60,7 @@ async function refreshValues(values){
 function launch(values){
     byId('refreshPage').onclick=()=>refreshValues(values)
     startBudget(values.budget)
-    const modules={budget:'Budget & Expenses',church:'Church Financial Schedule',bank:'Bank Balance'}
+    const modules={budget:'Budget & Expenses',church:'Church Financial Schedule',bank:'Bank Balance',work:'Work Schedule'}
     const nav=byId('modules')
     for(const [id,label] of Object.entries(modules)){
       const button=document.createElement('button')
@@ -68,7 +68,7 @@ function launch(values){
       button.onclick=()=>{
         for(const name in modules)byId(name).hidden=name!==id
         for(const b of nav.children)b.setAttribute('aria-pressed',b===button)
-        if(id==='bank')Bank.start(); if(id==='church')startChurch(values)
+        if(id==='work')Work.start(); if(id==='bank')Bank.start(); if(id==='church')startChurch(values)
       }
       nav.append(button)
     }

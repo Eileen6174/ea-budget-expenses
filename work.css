@@ -1,0 +1,51 @@
+#work{width:100%;max-width:none;margin:auto;padding:clamp(6px,2vw,30px);font:14px/1.45 system-ui;color:#243952}
+#work *{box-sizing:border-box}
+#work :is(button,input,select){font:inherit;color:inherit;border:1px solid #cedae3;background:white;border-radius:9px;padding:8px;min-width:0;max-width:100%;width:auto;height:auto}
+#work button{cursor:pointer;font-weight:600;white-space:normal;overflow-wrap:anywhere}
+#work button:hover{background:#edf6ff}
+#work button[aria-pressed=true],#work .wform button:first-child{background:#225c77;color:white}
+#work .wbar,#work .wrow,#work footer{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-bottom:14px}
+#work nav.wbar{justify-content:center}
+#work label{display:grid;gap:4px;font-size:13px;max-width:100%;color:#38546a}
+#work .wstats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:14px}
+#work .wstats strong{display:block;font-size:20px}
+#work progress{display:block;max-width:100%;width:90%;margin:6px auto;accent-color:#348677}
+#work .wsheet{background:var(--wash);border-radius:16px;overflow:hidden;border:1px solid #dbe1e6}
+#work h2{font: bold 28px Georgia;text-align:center;margin:18px 0;color:var(--ink)}
+#work h2 span{font-size:20px}
+#work .wgrid{display:grid;grid-template-columns:.57fr repeat(6,minmax(0,1fr));gap:1px;background:#dbe1e6}
+#work .wgrid>strong{color:var(--ink);background:var(--wash);text-align:center;padding:8px 0}
+#work .wday{background:white;padding:8px;min-height:106px;min-width:0;overflow-wrap:anywhere}
+#work .wsun{background:#ffebeb;color:#9d3942}
+#work .wnow{box-shadow:inset 0 0 0 2px var(--ink)}
+#work small{display:block}
+#work .wday small{font-size:11px;font-weight:bold;color:#ad3c4a}
+#work .wday button{display:block;text-align:left;padding:4px 0;border:none;border-radius:3px;font-weight:400;font-size:13px}
+#work .whol{background:var(--wash);color:var(--ink);padding:4px;border-radius:5px;font-size:12px;font-weight:bold}
+#work .wspark{display:inline-block;animation:wspark 3s ease-in-out infinite}
+@keyframes wspark{50%{transform:translateY(-2px);opacity:.72}}
+@media(prefers-reduced-motion:reduce),print{#work .wspark{animation:none}}
+#work .wlist .wgrid{display:block}
+#work .wlist .wday{min-height:0;border-bottom:1px solid #dae2ea}
+#work .wrow{border-radius:10px;background:white;padding:12px;align-items:center;margin-bottom:6px}
+#work .wrow>div{flex:1;overflow-wrap:anywhere}
+#work .wform{margin:auto;padding:20px;border:none;border-radius:16px;width:min(440px,94vw);max-height:90dvh;overflow:auto;color:#254862}
+#work .wform::backdrop{background:#132b4166}
+#work .wform form{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+#work .wform .wtick{display:inline-flex;align-items:center;gap:6px;margin-right:10px}
+#work .wform input[type=color]{height:40px;width:100%}
+#work .wform footer{margin:6px 0}
+@media(max-width:960px){
+ #work .wgrid>strong span{display:none}
+ #work .wday{padding:4px}
+ #work .wgrid{grid-template-columns:.72fr repeat(6,minmax(0,1fr))}
+}
+@media(max-width:680px){
+ #work .wstats{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #work .wbar>*{flex:1 1 42%}
+ #work .wgrid{font-size:11px}
+ #work .wday{padding:2px;min-height:60px}
+ #work .wsheet:not(.wlist) :is(.wday button,.whol,.wday small){font-size:11px;padding:2px 0}
+ #work .wlist .wday{padding:9px}
+ #work .wlist .wday button{font-size:15px}
+}
